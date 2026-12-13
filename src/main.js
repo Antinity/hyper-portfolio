@@ -1,11 +1,12 @@
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { site } from "./config.js";
-import { createShell, heading, fitText, revealSections, footerHTML, reduceMotion, finePointer } from "./shared.js";
+import { createShell, heading, fitText, revealSections, stackPanels, footerHTML, reduceMotion, finePointer } from "./shared.js";
 import { createHero } from "./gl/hero.js";
 import { createSmear } from "./gl/smear.js";
-import { initVideos, parseYouTube, ytThumb, esc } from "./video.js";
-import { icon, socialIcon, TOOLS } from "./icons.js";
+import { createViewer } from "./viewer.js";
+import { esc } from "./video.js";
+import { icon, toolGlyph } from "./icons.js";
 
 document.title = site.title;
 
@@ -14,48 +15,50 @@ document.title = site.title;
    ═══════════════════════════════════════════════════════════════ */
 
 const pad = (n) => String(n).padStart(2, "0");
-const thumbOf = (t) => t.thumb || (t.youtube ? ytThumb(parseYouTube(t.youtube).id, "mqdefault") : "");
-const bigOf = (t) => (t.youtube ? ytThumb(parseYouTube(t.youtube).id, "maxresdefault") : t.thumb);
-const chars = (text) =>
-  [...text].map((c) => `<span class="char">${c === " " ? "&nbsp;" : esc(c)}</span>`).join("");
+const chars = (text) => [...text].map((c) => `<span class="char">${c === " " ? "&nbsp;" : esc(c)}</span>`).join("");
+const titleParts = (t) => {
+  const [a, b] = t.split(" — ");
+  return b ? `<span class="tab__kicker">${esc(a)}</span><span class="tab__name">${esc(b)}</span>` : `<span class="tab__name">${esc(a)}</span>`;
+};
 
-// Work: one full-screen section per client, laid out like the reference's
-// projects: full-bleed media, the name huge in the top left, a row of small
-// thumbnails in the middle, an info row along the bottom.
-const caseHTML = (c, ci) => {
-  const tabs = c.tabs.slice(0, 5);
-  return `
-  <section class="case" ${ci === 0 ? 'id="work"' : ""} aria-labelledby="case-${ci}">
-    <div class="case__media" aria-hidden="true">
-      <video class="case__bg" src="${esc(c.cover.video)}" poster="${esc(c.cover.poster || "")}" muted loop playsinline preload="metadata"></video>
+// Work: one full-screen section per category, laid out like the reference's
+// projects: the name huge in the top left, the selected edit playing heavily
+// blurred behind everything, the edits as a row of tabs low in the section,
+// an info row along the bottom.
+const catHTML = (c, ci, all) => `
+  <section class="cat" data-panel ${ci === 0 ? 'id="work"' : ""} data-cat="${ci}" aria-labelledby="cat-${ci}">
+    <div class="cat__bg" aria-hidden="true">
+      <video class="cat__layer is-on" src="${esc(c.edits[0].video)}" poster="${esc(c.edits[0].poster)}" muted loop playsinline preload="metadata"></video>
+      <video class="cat__layer" muted loop playsinline preload="none"></video>
     </div>
-    <div class="case__shade" aria-hidden="true"></div>
-    <h2 class="case__name rough" id="case-${ci}" data-fit data-fit-max="0.15" aria-label="${esc(c.name)}"><span class="case__line" aria-hidden="true">${chars(c.name)}</span></h2>
-    <div class="case__assets-wrap">
-      <ul class="case__assets" aria-label="${esc(c.name)} videos">
-        ${tabs.map((t, i) => `
-        <li class="asset">
-          <button class="asset__btn" type="button" data-case="${ci}" data-tab="${i}" aria-label="Watch: ${esc(t.title)}">
-            <img src="${esc(thumbOf(t))}" alt="" loading="lazy" decoding="async" />
+    <div class="cat__head">
+      <h2 class="cat__name rough" id="cat-${ci}" data-fit data-fit-max="0.15" aria-label="${esc(c.title)}"><span class="cat__mask" aria-hidden="true">${chars(c.title)}</span></h2>
+      <p class="cat__line"><span class="cat__line-in">${esc(c.line)}</span></p>
+    </div>
+    <div class="cat__tabs-wrap">
+      <ul class="cat__tabs" aria-label="${esc(c.title)}: edits">
+        ${c.edits.map((e, i) => `
+        <li class="tab">
+          <button class="tab__btn${i === 0 ? " is-selected" : ""}" type="button" data-cat="${ci}" data-edit="${i}" aria-label="Watch: ${esc(e.title)}">
+            <span class="tab__thumb"><img src="${esc(e.poster)}" alt="" loading="lazy" decoding="async" /></span>
+            <span class="tab__title">${titleParts(e.title)}</span>
           </button>
         </li>`).join("")}
       </ul>
     </div>
-    <div class="case__infos label">
-      <p class="case__info case__info--wide"><span class="dim">What</span><span>${esc(c.line)}</span></p>
-      <p class="case__info"><span class="dim">Format</span><span>${esc(c.type || "")}</span></p>
-      <p class="case__info"><span class="dim">Videos</span><span>${pad(tabs.length)}</span></p>
-      <p class="case__info case__info--end"><span>${finePointer ? "Hover to preview — click to watch" : "Tap a video to watch"}</span></p>
+    <div class="cat__infos label">
+      <p class="cat__info"><span class="dim">Work</span><span>${pad(ci + 1)} / ${pad(all.length)}</span></p>
+      <p class="cat__info"><span class="dim">Edits</span><span>${pad(c.edits.length)}</span></p>
+      <p class="cat__info cat__info--end"><span>${finePointer ? "Click an edit to watch" : "Tap an edit to watch"}</span></p>
     </div>
   </section>`;
-};
 
 // Contact rows
 const row = ({ href, name, value = "", ic, ext = false }) => `
   <li>
     <a class="link-row" href="${esc(href)}" ${ext ? 'target="_blank" rel="noopener"' : ""}>
       <span class="link-row__fill" aria-hidden="true"></span>
-      <span class="link-row__icon" aria-hidden="true">${socialIcon(ic)}</span>
+      <span class="link-row__icon" aria-hidden="true">${icon(ic)}</span>
       <span class="link-row__name">${esc(name)}</span>
       <span class="link-row__value">${esc(value)}</span>
       <span class="link-row__go" aria-hidden="true">${icon("arrow")}</span>
@@ -74,51 +77,45 @@ document.getElementById("app").innerHTML = `
   ${site.showreel ? `
   <section class="reel" id="showreel" data-reveal>
     ${heading(site.showreel.title || "Showreel")}
-    <div class="reel__frame" data-rm>
-      <div class="vid" data-src="${esc(site.showreel.video.src)}">
-        <video src="${esc(site.showreel.video.src)}" poster="${esc(site.showreel.video.poster || "")}" muted loop playsinline preload="none"></video>
-        <button class="vid__open" type="button" aria-label="Play the showreel, full screen with sound"><span class="vid__hint label" aria-hidden="true">Play with sound</span></button>
-      </div>
-    </div>
+    <button class="reel__frame" type="button" data-rm aria-label="Play the showreel">
+      <img src="${esc(site.showreel.video.poster || "")}" alt="" />
+      <span class="play" aria-hidden="true"></span>
+    </button>
   </section>` : ""}
 
-  <div class="cases">
-    <h2 class="sr-only">Work</h2>
-    ${site.clients.map(caseHTML).join("")}
-  </div>
+  <h2 class="sr-only">Work</h2>
+  ${site.categories.map(catHTML).join("")}
 
-  <section class="about" id="about" data-reveal>
+  <section class="about" id="about" data-panel data-reveal>
     ${heading("About")}
     <div class="about__body" data-r>
       ${site.aboutBody.map((t, i, a) => `<p class="${i === a.length - 1 ? "about__close" : ""}">${esc(t)}</p>`).join("")}
       <div class="tools">
         <p class="label dim">Tools</p>
         <ul class="tools__list">
-          ${site.tools.map((k) => TOOLS[k]).filter(Boolean).map((t) => `<li class="tool">${t.svg}<span>${esc(t.name)}</span></li>`).join("")}
+          ${site.tools.map((t) => `<li class="tool">${icon(toolGlyph[t] || "layers")}<span>${esc(t)}</span></li>`).join("")}
         </ul>
       </div>
     </div>
   </section>
 
-  <div class="me" data-reveal>
+  <div class="me" data-panel data-reveal>
+    <canvas class="me__gl" aria-hidden="true"></canvas>
     <p class="me__statement" data-r>${esc(site.meStatement)}</p>
-    <div class="me__frame" data-rm>
-      <canvas class="me__gl" aria-hidden="true"></canvas>
-    </div>
-    <div class="me__labels label" aria-hidden="true">
-      ${site.photoLabels.map((g) => `<p class="me__label">${g.map(esc).join("<br />")}</p>`).join("")}
+    <div class="me__labels" aria-hidden="true">
+      <p class="me__label"><span class="me__label-name">${esc(site.photoLabel[0])}</span><span class="label">${esc(site.photoLabel[1])}</span></p>
     </div>
   </div>
 
-  <section class="services" id="services" data-reveal>
+  <section class="services" id="services" data-panel data-reveal>
     <div class="services__bg" aria-hidden="true"><canvas class="services__gl"></canvas></div>
     ${heading("Services")}
-    <ul class="services__list" data-r>
-      ${site.services.map((s) => `<li class="rough">${esc(s)}</li>`).join("")}
-    </ul>
+    <ol class="svc" data-r>
+      ${site.services.map((s, i) => `<li class="svc__item"><span class="svc__num">${pad(i + 1)}</span><span class="svc__name">${esc(s)}</span></li>`).join("")}
+    </ol>
   </section>
 
-  <section class="contact" id="contact" data-reveal>
+  <section class="contact" id="contact" data-panel data-reveal>
     ${heading("Contact")}
     <p class="contact__ask" data-r>${esc(site.contactAsk)}</p>
     <ul class="links" data-r>
@@ -129,7 +126,7 @@ document.getElementById("app").innerHTML = `
       <li>
         <button class="link-row" type="button" data-copy="${esc(site.discord)}" aria-label="Copy Discord handle ${esc(site.discord)}">
           <span class="link-row__fill" aria-hidden="true"></span>
-          <span class="link-row__icon" aria-hidden="true">${socialIcon("discord")}</span>
+          <span class="link-row__icon" aria-hidden="true">${icon("discord")}</span>
           <span class="link-row__name">Discord</span>
           <span class="link-row__value">${esc(site.discord)}</span>
           <span class="link-row__go link-row__copy label"><span data-copy-label>Copy</span><span class="ic-copy">${icon("copy")}</span><span class="ic-check">${icon("check")}</span></span>
@@ -144,85 +141,70 @@ document.getElementById("app").innerHTML = `
    Shell: header, menu, smooth scroll
    ═══════════════════════════════════════════════════════════════ */
 const { lenis, lock, unlock, goTo } = createShell();
-const videos = initVideos({
-  onOpen: lock,
-  onClose: () => {
-    unlock();
-    // Background loops on screen pick up again.
-    document.querySelectorAll(".case__bg").forEach((v) => {
-      const r = v.getBoundingClientRect();
-      if (r.bottom > 0 && r.top < innerHeight) v.play().catch(() => {});
-    });
-  },
-});
 
 /* ═══════════════════════════════════════════════════════════════
-   Work
+   Work: the selected edit plays blurred behind its section and
+   cross-fades when the selection changes; tabs open the viewer.
    ═══════════════════════════════════════════════════════════════ */
+const cats = [...document.querySelectorAll(".cat")].map((sec) => {
+  const ci = Number(sec.dataset.cat);
+  const layers = [...sec.querySelectorAll(".cat__layer")];
+  const btns = [...sec.querySelectorAll(".tab__btn")];
+  const state = { sec, ci, layers, btns, selected: 0, front: 0, inView: false };
+  state.select = (i) => {
+    if (i === state.selected) return;
+    state.selected = i;
+    btns.forEach((b, k) => b.classList.toggle("is-selected", k === i));
+    const e = site.categories[ci].edits[i];
+    const back = layers[1 - state.front];
+    const front = layers[state.front];
+    back.src = e.video;
+    back.poster = e.poster;
+    back.currentTime = 0;
+    const swap = () => {
+      if (state.selected !== i) return; // a newer choice came in meanwhile
+      back.classList.add("is-on");
+      front.classList.remove("is-on");
+      state.front = 1 - state.front;
+      setTimeout(() => { if (!front.classList.contains("is-on")) front.pause(); }, 900);
+    };
+    if (state.inView && !viewer?.isOpen) back.play().then(swap, swap);
+    else back.addEventListener("loadeddata", swap, { once: true }), back.load();
+  };
+  return state;
+});
 
-// Background loops play only while their section is on screen.
+const playFront = (c) => { if (c.inView && !viewer.isOpen) c.layers[c.front].play().catch(() => {}); };
 const bgIO = new IntersectionObserver((entries) => {
   for (const e of entries) {
-    if (e.isIntersecting && !videos.isOpen) e.target.play().catch(() => {});
-    else e.target.pause();
+    const c = cats.find((x) => x.sec === e.target);
+    c.inView = e.isIntersecting;
+    if (c.inView) playFront(c);
+    else c.layers.forEach((v) => v.pause());
   }
-}, { threshold: 0.05 });
-document.querySelectorAll(".case__bg").forEach((v) => bgIO.observe(v));
+}, { threshold: 0.02 });
+cats.forEach((c) => bgIO.observe(c.sec));
 
-// Hover a thumbnail: the row turns into empty frames and a large preview of
-// that video appears in the middle of the screen (as on the reference).
-const peek = document.createElement("div");
-peek.className = "peek";
-peek.setAttribute("aria-hidden", "true");
-peek.innerHTML = `<img class="peek__img" alt="" /><video class="peek__vid" muted loop playsinline></video>`;
-document.querySelector(".cases").appendChild(peek); // same stacking context as the thumbnail rows, which sit above it
-const peekImg = peek.querySelector("img");
-const peekVid = peek.querySelector("video");
-let peekKey = null;
-function showPeek(t, key) {
-  if (key === peekKey) return;
-  peekKey = key;
-  peek.classList.remove("is-sharp");
-  peekImg.src = bigOf(t) || "";
-  if (t.video) {
-    peekVid.src = t.video;
-    peekVid.play().catch(() => {});
-    peek.classList.add("has-video");
-  } else {
-    peekVid.pause();
-    peekVid.removeAttribute("src");
-    peek.classList.remove("has-video");
-  }
-  const ready = () => { if (peekKey === key) peek.classList.add("is-sharp"); };
-  if (t.video) peekVid.addEventListener("playing", ready, { once: true });
-  else if (peekImg.complete) requestAnimationFrame(ready);
-  else peekImg.addEventListener("load", ready, { once: true });
-  peek.classList.add("is-on");
-}
-function hidePeek() {
-  peekKey = null;
-  peek.classList.remove("is-on", "is-sharp");
-  peekVid.pause();
-}
-
-document.querySelectorAll(".case__assets").forEach((list) => {
-  list.addEventListener("pointerleave", () => { list.classList.remove("is-hovered"); hidePeek(); });
+let viewerCat = null;
+const viewer = createViewer({
+  reduceMotion,
+  onOpen: () => { lock(); cats.forEach((c) => c.layers.forEach((v) => v.pause())); },
+  onClose: () => { unlock(); cats.forEach(playFront); viewerCat = null; },
+  onChange: (i) => viewerCat?.select(i), // arrows in the viewer move the section's selection too
 });
-document.querySelectorAll(".asset__btn").forEach((b) => {
-  const t = site.clients[b.dataset.case].tabs[b.dataset.tab];
-  if (finePointer) {
-    b.addEventListener("pointerenter", () => { b.closest(".case__assets").classList.add("is-hovered"); showPeek(t, b.dataset.case + "-" + b.dataset.tab); });
-  }
+
+cats.forEach((c) => c.btns.forEach((b, i) => {
+  if (finePointer) b.addEventListener("pointerenter", () => c.select(i));
+  b.addEventListener("focus", () => c.select(i));
   b.addEventListener("click", () => {
-    hidePeek();
-    b.closest(".case__assets").classList.remove("is-hovered");
-    document.querySelectorAll(".case__bg").forEach((v) => v.pause());
-    if (t.youtube) videos.openYouTube(t.youtube);
-    else videos.openFile(t.video);
+    viewerCat = c;
+    c.select(i);
+    viewer.open(site.categories[c.ci].edits, i, b.querySelector(".tab__thumb"));
   });
-});
-// The page can scroll the hovered thumbnail away from under a still cursor.
-lenis.on("scroll", () => { if (peekKey && !document.querySelector(".case__assets:hover")) { document.querySelectorAll(".case__assets").forEach((l) => l.classList.remove("is-hovered")); hidePeek(); } });
+}));
+
+document.querySelector(".reel__frame")?.addEventListener("click", (e) =>
+  viewer.open([{ title: site.showreel.title || "Showreel", video: site.showreel.video.src, poster: site.showreel.video.poster }], 0, e.currentTarget));
 
 /* ═══════════════════════════════════════════════════════════════
    Discord: copy to clipboard
@@ -267,35 +249,32 @@ const smear = createSmear({ canvas: document.querySelector(".me__gl"), photos: s
 if (import.meta.env.DEV) window.__smear = smear;
 let meProgress = 0.5;
 
-// Labels follow the cursor over the person, each group with its own lag
-// (on the reference they trail at slightly different speeds).
+// The label follows the cursor over the person, trailing slightly.
 const me = document.querySelector(".me");
 const labelBox = me.querySelector(".me__labels");
-const labelFollow = [...labelBox.children].map((el, i) => ({
-  x: gsap.quickTo(el, "x", { duration: 0.3 + i * 0.12, ease: "power3.out" }),
-  y: gsap.quickTo(el, "y", { duration: 0.3 + i * 0.12, ease: "power3.out" }),
-}));
+const label = labelBox.firstElementChild;
+const follow = { x: gsap.quickTo(label, "x", { duration: 0.35, ease: "power3.out" }), y: gsap.quickTo(label, "y", { duration: 0.35, ease: "power3.out" }) };
 const cursor = { x: -1e4, y: -1e4 };
 if (finePointer) window.addEventListener("pointermove", (e) => { cursor.x = e.clientX; cursor.y = e.clientY; });
-let labelsOn = false;
-// Every frame while shown, so they also keep up when the page scrolls under a still cursor.
-function placeLabels(on) {
+let labelOn = false;
+// Every frame while shown, so it also keeps up when the page scrolls under a still cursor.
+function placeLabel(on) {
   const r = me.getBoundingClientRect();
   const x = cursor.x - r.left, y = cursor.y - r.top;
-  if (on && !labelsOn) [...labelBox.children].forEach((el) => gsap.set(el, { x, y })); // appear at the cursor
-  if (on) labelFollow.forEach((f) => { f.x(x); f.y(y); });
-  labelsOn = on;
+  if (on && !labelOn) gsap.set(label, { x, y }); // appear at the cursor
+  if (on) { follow.x(x); follow.y(y); }
+  labelOn = on;
   labelBox.classList.toggle("is-on", on);
-  labelBox.classList.toggle("is-flip", x > r.width - 300); // near the right edge: to the cursor's left
+  labelBox.classList.toggle("is-flip", x > r.width - 320); // near the right edge: to the cursor's left
 }
 
 gsap.ticker.add((time) => {
   const t = reduceMotion ? 0 : time;
   hero.uniforms.uScroll.value = lenis.scroll / window.innerHeight; // wordmark moves 1:1 with the page
-  hero.setVisible(lenis.scroll < window.innerHeight * 1.2); // the next section covers it by then
+  hero.setVisible(lenis.scroll < window.innerHeight * 1.2); // the first section covers it by then
   hero.render(t);
   smear.render(t, reduceMotion ? 0 : lenis.velocity, meProgress);
-  if (smear.state.hovering || labelsOn) placeLabels(smear.state.hovering);
+  if (smear.state.hovering || labelOn) placeLabel(smear.state.hovering);
   servicesField.render(t);
 });
 
@@ -391,44 +370,39 @@ if (reduceMotion || arrivedAt) {
     .to(loader, { yPercent: -100, duration: 0.85, ease: "expo.inOut" }, 1.3);
   heroIn(tl, 1.6);
 }
-if (arrivedAt) requestAnimationFrame(() => { ScrollTrigger.refresh(); goTo(arrivedAt, true); });
 
 /* ═══════════════════════════════════════════════════════════════
    Scroll animations
    ═══════════════════════════════════════════════════════════════ */
+stackPanels();
 revealSections();
 
-// Work, measured on the reference:
-// - the media drifts from -20% to +20% of the section's height while the
-//   section crosses the screen (scrubbed, linear);
-// - the thumbnail row moves from +200% to -200% of its own height over the
-//   same distance, so it travels faster than the page;
-// - when the section's top reaches ~75% of the screen the name's letters rise
-//   out of their mask one after another;
-// - at ~45% the thumbnails fly in from spread-out positions (the outer ones
-//   from twice their width away, slightly up/down, at 60% size).
-gsap.utils.toArray(".case").forEach((c) => {
+// Category entrance, measured on the reference's projects:
+// - when the section's top reaches ~75% of the screen, the title's letters rise
+//   out of their mask one after another (1s, power3.out, 0.07s apart; with
+//   eight letters the last is a third of the way up 0.8s in, as measured);
+// - the line under it follows through its own mask;
+// - at ~45% the tabs fly in from spread-out positions (the outer ones from
+//   twice their width away, slightly up/down, at 60% size) and the info row
+//   comes up;
+// - the background drifts with the scroll and the tab row moves slightly faster
+//   than the page.
+gsap.utils.toArray(".cat").forEach((c) => {
   if (reduceMotion) return;
   const pass = { trigger: c, start: "top bottom", end: "bottom top", scrub: true };
-  gsap.fromTo(c.querySelector(".case__media"), { yPercent: -20 }, { yPercent: 20, ease: "none", scrollTrigger: pass });
-  gsap.fromTo(c.querySelector(".case__assets"), { yPercent: 200 }, { yPercent: -200, ease: "none", scrollTrigger: pass });
-  gsap.fromTo(c.querySelectorAll(".char"), { yPercent: 100 }, {
-    yPercent: 0, duration: 1, ease: "power3.out", stagger: 0.07,
-    scrollTrigger: { trigger: c, start: "top 75%", toggleActions: "play none none none" },
-  });
-  const items = [...c.querySelectorAll(".asset")];
+  gsap.fromTo(c.querySelector(".cat__bg"), { yPercent: -8 }, { yPercent: 8, ease: "none", scrollTrigger: pass });
+  gsap.fromTo(c.querySelector(".cat__tabs"), { yPercent: 40 }, { yPercent: -40, ease: "none", scrollTrigger: pass });
+  const enter = { trigger: c, start: "top 75%", toggleActions: "play none none none" };
+  gsap.fromTo(c.querySelectorAll(".char"), { yPercent: 100 }, { yPercent: 0, duration: 1, ease: "power3.out", stagger: 0.07, scrollTrigger: enter });
+  gsap.fromTo(c.querySelector(".cat__line-in"), { yPercent: 110 }, { yPercent: 0, duration: 1, ease: "power3.out", delay: 0.3, scrollTrigger: enter });
+  const items = [...c.querySelectorAll(".tab")];
   const half = (items.length - 1) / 2;
   const at = (i) => (half ? (i - half) / half : 0);
-  gsap.fromTo(items, {
-    xPercent: (i) => at(i) * 200, yPercent: (i) => -at(i) * 20, scale: 0.6, opacity: 0,
-  }, {
-    xPercent: 0, yPercent: 0, scale: 1, opacity: 1, duration: 0.9, ease: "power3.out",
-    scrollTrigger: { trigger: c, start: "top 45%", toggleActions: "play none none none" },
-  });
-  gsap.fromTo(c.querySelectorAll(".case__info"), { yPercent: 110, opacity: 0 }, {
-    yPercent: 0, opacity: 1, duration: 0.9, ease: "power3.out", stagger: 0.06,
-    scrollTrigger: { trigger: c, start: "top 45%", toggleActions: "play none none none" },
-  });
+  const later = { trigger: c, start: "top 45%", toggleActions: "play none none none" };
+  gsap.fromTo(items, { xPercent: (i) => at(i) * 200, yPercent: (i) => -at(i) * 20, scale: 0.6, opacity: 0 },
+    { xPercent: 0, yPercent: 0, scale: 1, opacity: 1, duration: 0.9, ease: "power3.out", scrollTrigger: later });
+  gsap.fromTo(c.querySelectorAll(".cat__info"), { yPercent: 110, opacity: 0 },
+    { yPercent: 0, opacity: 1, duration: 0.9, ease: "power3.out", stagger: 0.06, scrollTrigger: later });
 });
 
 // Footer wordmark: arrives eaten away and fills in.
@@ -436,3 +410,5 @@ if (!reduceMotion) {
   const st = { trigger: ".footer__mark", start: "top bottom", end: "bottom bottom", scrub: true };
   gsap.fromTo("#rough-foot feDisplacementMap", { attr: { scale: 70 } }, { attr: { scale: 4 }, ease: "power2.out", scrollTrigger: st });
 }
+
+if (arrivedAt) requestAnimationFrame(() => { ScrollTrigger.refresh(); goTo(arrivedAt, true); });

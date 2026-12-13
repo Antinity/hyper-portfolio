@@ -33,6 +33,8 @@ uniform sampler2D uMaskA;
 uniform sampler2D uMaskB;
 uniform vec4  uRectA;   // photo A: top-left xy and size zw, canvas px, y down
 uniform vec4  uRectB;
+uniform vec4  uBgA;     // the same photo cropped to fill the frame (smeared background)
+uniform vec4  uBgB;
 uniform vec2  uLevelsA; // black and white point of photo A (auto-levels)
 uniform vec2  uLevelsB;
 uniform vec2  uRes;
@@ -67,8 +69,20 @@ float trail(sampler2D img, vec4 rect, vec2 p, float len, float dir) {
   return acc / ws;
 }
 
+// The background copy: a heavier, cheaper smear (16 taps).
+float trailBg(sampler2D img, vec4 rect, vec2 p, float len, float dir) {
+  float acc = 0.0, ws = 0.0;
+  for (int i = 0; i < 16; i++) {
+    float k = float(i) / 15.0;
+    float w = exp(-k * 1.6);
+    acc += pick(img, rect, p + vec2(dir * (k - 0.3) * len, 0.0)) * w;
+    ws += w;
+  }
+  return acc / ws;
+}
+
 // One photo: smear, keep some of it sharp, auto-levels, then the hover light.
-float shot(sampler2D img, sampler2D mask, vec4 rect, vec2 lv, vec2 p, float len, float keep, float dir) {
+float shotFg(sampler2D img, sampler2D mask, vec4 rect, vec2 lv, vec2 p, float len, float keep, float dir) {
   float person = texture2D(mask, uvOf(rect, p)).r;
   float k = clamp(keep + uHover * person * 0.45, 0.0, 1.0);
   float s = trail(img, rect, p, len * (1.0 - uHover * person * 0.4), dir);
@@ -78,6 +92,20 @@ float shot(sampler2D img, sampler2D mask, vec4 rect, vec2 lv, vec2 p, float len,
   l = clamp((l - lv.x) / max(lv.y - lv.x, 0.05), 0.0, 1.0);
   // ~40% dark overlay at rest; on hover the person is lit and the rest dims.
   return l * mix(0.64, mix(0.42, 1.0, person), uHover);
+}
+
+// The framed photo over its own smeared, fill-the-frame copy. Where the framed
+// photo ends (wide screens) its edges fade into the copy, so the frame is always
+// filled and there's no hard edge or flat bar.
+float shot(sampler2D img, sampler2D mask, vec4 rect, vec4 bg, vec2 lv, vec2 p, float len, float keep, float dir) {
+  float fx = (p.x - rect.x) / rect.z;
+  // Fade only the edges that are on screen.
+  float m = (rect.x > 0.5 ? smoothstep(0.0, 0.2, fx) : 1.0) * (rect.x + rect.z < uRes.x - 0.5 ? smoothstep(1.0, 0.8, fx) : 1.0);
+  float f = m > 0.001 ? shotFg(img, mask, rect, lv, p, len, keep, dir) : 0.0;
+  if (m >= 0.999) return f;
+  float b = trailBg(img, bg, p, uRes.x * 0.12 + len * 1.5, dir);
+  b = clamp((b - lv.x) / max(lv.y - lv.x, 0.05), 0.0, 1.0) * 0.5 * mix(1.0, 0.7, uHover);
+  return mix(b, f, m);
 }
 
 void main() {
@@ -97,15 +125,15 @@ void main() {
 
   float l;
   if (uMix <= 0.001) {
-    l = shot(uImgA, uMaskA, uRectA, uLevelsA, p, len, keep, 1.0);
+    l = shot(uImgA, uMaskA, uRectA, uBgA, uLevelsA, p, len, keep, 1.0);
   } else if (uMix >= 0.999) {
-    l = shot(uImgB, uMaskB, uRectB, uLevelsB, p, len, keep, -1.0);
+    l = shot(uImgB, uMaskB, uRectB, uBgB, uLevelsB, p, len, keep, -1.0);
   } else {
     // Rows hand over at different moments, so it streaks across.
     float r = vnoise(vec2(yN * 22.0, 5.0)) * 0.7 + line * 0.3;
     float m = smoothstep(r - 0.12, r + 0.12, uMix * 1.3 - 0.15);
-    l = mix(shot(uImgA, uMaskA, uRectA, uLevelsA, p, len, keep, 1.0),
-            shot(uImgB, uMaskB, uRectB, uLevelsB, p, len, keep, -1.0), m);
+    l = mix(shot(uImgA, uMaskA, uRectA, uBgA, uLevelsA, p, len, keep, 1.0),
+            shot(uImgB, uMaskB, uRectB, uBgB, uLevelsB, p, len, keep, -1.0), m);
   }
 
   // Tone: contrasty black and white.
@@ -142,6 +170,8 @@ export function createSmear({ canvas, photos }) {
     uImgB: { value: null },
     uRectA: { value: new THREE.Vector4() },
     uRectB: { value: new THREE.Vector4() },
+    uBgA: { value: new THREE.Vector4() },
+    uBgB: { value: new THREE.Vector4() },
     uLevelsA: { value: new THREE.Vector2(0, 1) },
     uLevelsB: { value: new THREE.Vector2(0, 1) },
     uRes: { value: new THREE.Vector2() },
@@ -208,14 +238,22 @@ export function createSmear({ canvas, photos }) {
     fragmentShader: fragment,
   })));
 
-  // object-fit: cover, centred on the face as far as the edges allow.
-  function layout(ph, out, drift) {
+  // The framed photo: tall enough to show your head and shoulders (62% of the
+  // photo's height fills the frame's height), your face at ~60% across on wide
+  // screens and centred on narrow ones, kept inside the frame where it's wider.
+  // The background copy: object-fit cover, centred on the face.
+  function layout(ph, out, bg, drift) {
     const W = uniforms.uRes.value.x, H = uniforms.uRes.value.y;
-    const s = Math.max(W / ph.w, H / ph.h) * 1.03; // a little extra for the drift
+    const wide = W / H > 1;
+    const s = Math.max(H / (0.62 * ph.h), H / ph.h);
     const w = ph.w * s, h = ph.h * s;
-    const x = Math.min(0, Math.max(W - w, W / 2 - ph.focus[0] * w));
+    let x = W * (wide ? 0.6 : 0.5) - ph.focus[0] * w;
+    if (w >= W) x = Math.min(0, Math.max(W - w, x));
     const y = Math.min(0, Math.max(H - h, H * (0.45 + drift) - ph.focus[1] * h));
     out.set(x, y, w, h);
+    const sb = Math.max(W / ph.w, H / ph.h) * 1.05;
+    const bw = ph.w * sb, bh = ph.h * sb;
+    bg.set(Math.min(0, Math.max(W - bw, W / 2 - ph.focus[0] * bw)), Math.min(0, Math.max(H - bh, H * 0.45 - ph.focus[1] * bh)), bw, bh);
   }
 
   function resize() {
@@ -278,14 +316,14 @@ export function createSmear({ canvas, photos }) {
       uniforms.uLevelsA.value.set(...A.levels);
       const drift = (0.5 - progress) * 0.06; // parallax
       const ra = uniforms.uRectA.value;
-      layout(A, ra, drift);
+      layout(A, ra, uniforms.uBgA.value, drift);
       uniforms.uFace.value.set(ra.x + A.focus[0] * ra.z, ra.y + A.focus[1] * ra.w);
       if (next !== null) {
         const B = loaded[next];
         uniforms.uImgB.value = B.tex;
         uniforms.uMaskB.value = B.mask;
         uniforms.uLevelsB.value.set(...B.levels);
-        layout(B, uniforms.uRectB.value, drift);
+        layout(B, uniforms.uRectB.value, uniforms.uBgB.value, drift);
       } else {
         uniforms.uMaskB.value = A.mask; // never sampled, but keeps the sampler bound
         uniforms.uImgB.value = A.tex;

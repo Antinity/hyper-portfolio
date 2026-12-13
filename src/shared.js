@@ -9,7 +9,6 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 import { site } from "./config.js";
 import { esc } from "./video.js";
-import { iconDefs } from "./icons.js";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -43,8 +42,6 @@ export function fitText() {
 }
 
 export function createShell() {
-  document.body.insertAdjacentHTML("afterbegin", iconDefs);
-
   // Header
   const header = document.getElementById("header");
   const here = (href) => (href.startsWith("/insights") && location.pathname.startsWith("/insights") ? ' aria-current="page"' : "");
@@ -82,9 +79,18 @@ export function createShell() {
   const lock = () => { if (state.locks++ === 0) lenis.stop(); };
   const unlock = () => { if (--state.locks <= 0) { state.locks = 0; lenis.start(); } };
 
+  // Scroll to a section by where it sits on the page, not where it shows right now
+  // (a stacked section can be stuck under later ones, or moved by its transform).
+  const pageTop = (el) => {
+    el.classList.add("is-measuring");
+    let y = 0;
+    for (let e = el; e; e = e.offsetParent) y += e.offsetTop;
+    el.classList.remove("is-measuring");
+    return y;
+  };
   const goTo = (hash, immediate = false) => {
     const el = hash && document.querySelector(hash);
-    if (el) lenis.scrollTo(el, { immediate: immediate || reduceMotion, duration: 1.6, easing: (x) => 1 - Math.pow(1 - x, 4) });
+    if (el) lenis.scrollTo(pageTop(el), { immediate: immediate || reduceMotion, duration: 1.6, easing: (x) => 1 - Math.pow(1 - x, 4) });
   };
 
   // Links to "/#id" scroll on the home page; elsewhere they just navigate.
@@ -127,7 +133,8 @@ export function createShell() {
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.menuOpen) { setMenu(false); menuBtn.focus(); } });
   window.matchMedia("(min-width: 901px)").addEventListener("change", (e) => { if (e.matches) setMenu(false); });
 
-  return { lenis, lock, unlock, goTo };
+  if (import.meta.env.DEV) window.__goTo = goTo;
+  return { lenis, lock, unlock, goTo, pageTop };
 }
 
 /* Section reveals: the heading rises through its mask, then the section's text
@@ -144,6 +151,32 @@ export function revealSections() {
     if (head.length) tl.fromTo(head, { y: 28, clipPath: "inset(100% 0% -20% 0%)" }, { y: 0, clipPath: "inset(-20% 0% -20% 0%)", duration: 0.95, ease: "power3.out" }, 0);
     if (items.length) tl.fromTo(items, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.9, ease: "power3.out", clearProps: "transform" }, 0.18);
     if (media.length) tl.fromTo(media, { scale: 1.04, opacity: 0 }, { scale: 1, opacity: 1, duration: 1.3, ease: "power2.out", clearProps: "transform" }, 0.12);
+  });
+}
+
+/* Sections stack like the reference's: each one sticks when its bottom reaches
+   the bottom of the screen, and the next slides up over it with a soft,
+   feathered top edge (no hard line) while the one underneath drifts up, shrinks
+   a little and darkens under a black veil. Measured on the reference: content
+   -40% and scale 0.97 by the time the next section covers it, veil to ~95%. */
+export function stackPanels() {
+  const panels = [...document.querySelectorAll("[data-panel]")];
+  panels.forEach((p) => {
+    if (!p.querySelector(":scope > .panel__veil")) p.insertAdjacentHTML("beforeend", '<div class="panel__veil" aria-hidden="true"></div>');
+  });
+  // Sticky top = how far a tall section has to scroll before its bottom is on screen.
+  const place = () => panels.forEach((p) => p.style.setProperty("--stick", Math.min(0, innerHeight - p.offsetHeight) + "px"));
+  place();
+  // ScrollTrigger measures with sticking off, so stuck sections don't skew its positions.
+  ScrollTrigger.addEventListener("refreshInit", () => { panels.forEach((p) => p.classList.add("is-measuring")); place(); });
+  ScrollTrigger.addEventListener("refresh", () => panels.forEach((p) => p.classList.remove("is-measuring")));
+  if (reduceMotion) return;
+  panels.forEach((p, i) => {
+    const next = panels[i + 1];
+    if (!next || p.nextElementSibling !== next) return;
+    const st = { trigger: next, start: "top bottom", end: "top top", scrub: true };
+    gsap.to(p.querySelector(":scope > .panel__veil"), { opacity: 1, ease: "none", scrollTrigger: st });
+    gsap.fromTo(p, { y: 0, scale: 1 }, { y: () => -0.38 * innerHeight, scale: 0.97, ease: "none", scrollTrigger: { ...st, invalidateOnRefresh: true } });
   });
 }
 
