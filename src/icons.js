@@ -1,7 +1,10 @@
 // Inline SVG icons.
-// Brand logos (Instagram, YouTube, Discord): Simple Icons, CC0 1.0 — https://simpleicons.org
+// Brand logos (Instagram, YouTube, Discord, DaVinci Resolve): Simple Icons, CC0 1.0 — https://simpleicons.org
 // Mail, LinkedIn, arrow, copy, check: Lucide, ISC licence — https://lucide.dev
 //   (LinkedIn is from lucide-static 0.460; Simple Icons no longer ships it.)
+// Adobe app tiles are drawn here (dark square, coloured border and letters) in the
+// apps' published colours. All product names and logos belong to their owners and
+// are shown only to say which software is used.
 
 const brand = (d) => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
 const line = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
@@ -18,3 +21,37 @@ const ICONS = {
 };
 
 export const icon = (name) => ICONS[name] || "";
+
+// Shared gradient for the social icons (insert once per page): our blue, light to deep.
+export const iconDefs = `
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="g-ice" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b8f3ff"/>
+      <stop offset="0.5" stop-color="#4fc3dc"/>
+      <stop offset="1" stop-color="#2a6f8f"/>
+    </linearGradient>
+    <linearGradient id="g-davinci" x1="2" y1="4" x2="22" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="0.5" stop-color="#ff5f6d"/>
+      <stop offset="1" stop-color="#36c6f4"/>
+    </linearGradient>
+  </defs>
+</svg>`;
+
+// Social icons drawn with the gradient.
+export const socialIcon = (name) => (ICONS[name] || "").replace(/currentColor/g, "url(#g-ice)");
+
+// Software logos, in colour.
+const tile = (bg, fg, letters) => `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+  <rect x="1.5" y="1.5" width="45" height="45" rx="9" fill="${bg}" stroke="${fg}" stroke-width="3"/>
+  <text x="24" y="31.5" text-anchor="middle" font-family="Inter Tight, Arial, sans-serif" font-weight="700" font-size="21" letter-spacing="-0.5" fill="${fg}">${letters}</text>
+</svg>`;
+export const TOOLS = {
+  premiere: { name: "Premiere Pro", svg: tile("#00005B", "#9999FF", "Pr") },
+  aftereffects: { name: "After Effects", svg: tile("#00005B", "#9999FF", "Ae") },
+  davinci: { name: "DaVinci Resolve", svg: `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="url(#g-davinci)" d="M17.621 0 5.977.004c-1.37 0-2.756.345-3.762 1.11a4.925 4.925 0 0 0-1.61 2.003C.233 3.93 0 5.02 0 5.951l.012 12.2c.002 1.604.479 3.057 1.461 4.112.984 1.056 2.462 1.683 4.331 1.691L16.856 24c1.26.005 3.095-.036 4.303-.714 1.075-.605 2.025-1.556 2.497-2.984.278-.84.345-2.084.344-3.147l-.021-11.13c-.002-.888-.15-2.023-.547-2.934-.425-.976-1.181-1.815-2.322-2.425C20.353.26 19.123 0 17.622 0zm0 .93c1.378 0 2.538.295 3.04.565.977.523 1.544 1.166 1.889 1.96.315.721.47 1.793.473 2.572l.018 11.13c.002 1.013-.097 2.257-.298 2.86-.396 1.202-1.146 1.946-2.063 2.462-.814.457-2.612.593-3.82.588l-11.05-.044c-1.657-.007-2.832-.534-3.626-1.386-.792-.851-1.212-2.06-1.212-3.485L.999 5.95c0-.829.196-1.827.474-2.437.345-.757.75-1.207 1.365-1.674C3.585 1.27 4.868.97 6.08.97zm-5.66 3.423c-1.976.089-3.204 1.658-3.214 3.29.019 1.443 1.635 3.481 2.884 4.53.12.099.154.109.33.18.062.025.198-.047.327-.135.36-.245.993-.947 1.648-1.738a7.67 7.67 0 0 0 1.031-1.683c.409-.89.261-1.599.235-1.888a3.983 3.983 0 0 0-.99-1.692 3.36 3.36 0 0 0-2.251-.864zm4.172 7.922a10.185 10.185 0 0 0-3.244.61c-.15.058-.26.1-.374.17-.057.036-.11.135-.105.292.017.433.29 1.278.624 2.27.384 1.135 1.066 2.27 1.844 2.74a3.23 3.23 0 0 0 2.53.342c.832-.243 1.595-.868 1.962-1.546.986-1.818.19-3.548-1.121-4.417-.447-.296-1.133-.445-1.89-.46-.074 0-.15-.002-.226-.001zm-8.432.038a6.201 6.201 0 0 0-.752.047c-.596.078-.932.273-1.29.51a3.177 3.177 0 0 0-1.365 1.979c-.075.552-.086 1.053.033 1.507.433 1.389 1.326 2.222 2.847 2.452.636.028 1.37-.063 1.99-.45 1.269-.782 2.08-3.17 2.412-4.742.053-.176.035-.357-.013-.42-.005-.067-.044-.113-.19-.183-.398-.192-1.32-.417-2.375-.6a7.68 7.68 0 0 0-1.297-.1z"/></svg>` },
+  photoshop: { name: "Photoshop", svg: tile("#001E36", "#31A8FF", "Ps") },
+  illustrator: { name: "Illustrator", svg: tile("#330000", "#FF9A00", "Ai") },
+  audition: { name: "Audition", svg: tile("#00005B", "#00E4BB", "Au") },
+};

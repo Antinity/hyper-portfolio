@@ -58,9 +58,11 @@ export function initVideos({ onOpen, onClose } = {}) {
   player.setAttribute("aria-label", "Video player");
   player.innerHTML = `
     <video class="player__video" controls playsinline></video>
+    <div class="player__yt" hidden></div>
     <button class="player__close btn-pill" type="button">Close</button>`;
   document.body.appendChild(player);
   const big = player.querySelector("video");
+  const ytBox = player.querySelector(".player__yt");
   let returnFocus = null;
   let source = null; // the inline video the player was opened from
 
@@ -74,19 +76,39 @@ export function initVideos({ onOpen, onClose } = {}) {
     });
   };
 
-  function open(vid) {
-    source = vid.querySelector("video");
+  function show() {
     returnFocus = document.activeElement;
-    // Carry on from where the inline loop was, with sound.
-    big.src = vid.dataset.src;
-    big.currentTime = source.currentTime || 0;
-    big.muted = false;
     player.hidden = false;
     requestAnimationFrame(() => player.classList.add("is-open"));
     sync();
-    big.play().catch(() => {}); // if sound is blocked the controls are right there
     player.querySelector(".player__close").focus();
     onOpen?.();
+  }
+
+  // A local file, full screen with sound (from: seconds to start at).
+  function openFile(src, from = 0) {
+    big.hidden = false;
+    ytBox.hidden = true;
+    big.src = src;
+    big.currentTime = from;
+    big.muted = false;
+    show();
+    big.play().catch(() => {}); // if sound is blocked the controls are right there
+  }
+
+  // A YouTube video in the same player.
+  function openYouTube(url) {
+    const { id, start } = parseYouTube(url);
+    big.hidden = true;
+    ytBox.hidden = false;
+    ytBox.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&start=${start}" title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    show();
+  }
+
+  // An inline loop: carry on from where it was, with sound.
+  function open(vid) {
+    source = vid.querySelector("video");
+    openFile(vid.dataset.src, source.currentTime || 0);
   }
 
   function close() {
@@ -95,13 +117,14 @@ export function initVideos({ onOpen, onClose } = {}) {
     big.pause();
     big.removeAttribute("src");
     big.load();
+    ytBox.innerHTML = "";
     player.hidden = true;
     sync();
     returnFocus?.focus?.();
     onClose?.();
   }
 
-  player.addEventListener("click", (e) => { if (e.target !== big) close(); });
+  player.addEventListener("click", (e) => { if (e.target === player || e.target.closest(".player__close")) close(); });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 
   const io = new IntersectionObserver((entries) => {
@@ -153,5 +176,5 @@ export function initVideos({ onOpen, onClose } = {}) {
     });
   }
 
-  return { open, close, sync, bind, resetEmbeds };
+  return { open, openFile, openYouTube, close, sync, bind, resetEmbeds, get isOpen() { return !player.hidden; } };
 }

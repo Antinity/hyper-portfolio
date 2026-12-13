@@ -6,8 +6,6 @@
 //                  /public/images  →  "/images/name.jpg"
 // ─────────────────────────────────────────────────────────────
 
-// Software used on every edit (shown on each client and in About).
-const TOOLS = ["Premiere Pro", "After Effects", "DaVinci Resolve", "Photoshop", "Illustrator", "Audition"];
 
 export const site = {
   title: "HYVPR — Video editing & motion design by Aashif",
@@ -17,15 +15,14 @@ export const site = {
   monogram: "HY",
   tagline: "Helping experts extend their reach beyond horizons.",
   cta: "Start a project",
-  tools: TOOLS,
 
-  // Header links (each points at a section id).
+  // Header links. "/#id" scrolls to a section of the home page; Insights is its own page.
   nav: [
-    ["Work", "#work"],
-    ["Insights", "#insights"],
-    ["About", "#about"],
-    ["Services", "#services"],
-    ["Contact", "#contact"],
+    ["Work", "/#work"],
+    ["Insights", "/insights/"],
+    ["About", "/#about"],
+    ["Services", "/#services"],
+    ["Contact", "/#contact"],
   ],
 
   // ── Showreel ────────────────────────────────────────────────
@@ -34,17 +31,18 @@ export const site = {
   // It then appears between the hero and the work.
   showreel: null,
 
-  // ── Work: one full section per client ────────────────────────
-  // Each client has a name, one line on what you did, the tools, and 1–5 tabs.
-  // A tab is one video:
-  //   { title, youtube: "https://www.youtube.com/watch?v=ID&t=30s" }   (thumbnail first, plays on click)
-  //   { title, video: "/videos/file.mp4", thumb: "/images/file.jpg" } (plays muted while shown,
-  //                                                                    full screen with sound on click)
+  // ── Work: one full-screen section per client ─────────────────
+  // name:  shown huge.   line: one line on what you did.
+  // cover: the full-screen background, a video that plays muted.
+  // tabs:  1–5 videos, shown as small thumbnails; hover previews, click watches.
+  //   { title, youtube: "https://www.youtube.com/watch?v=ID&t=30s" }  (opens in a player)
+  //   { title, video: "/videos/file.mp4", thumb: "/images/file.jpg" } (full screen with sound)
   clients: [
     {
       name: "FaceMetrics",
       line: "Value-focused explainers for a cosmetic surgery planning consultant.",
-      tools: TOOLS,
+      type: "Long-form YouTube",
+      cover: { video: "/videos/chin_filler_mavqen_sample.mp4", poster: "/images/chin_filler_mavqen_sample.jpg" },
       tabs: [
         { title: "The transformation", youtube: "https://www.youtube.com/watch?v=nydNNAPtSDI&t=30s" },
         { title: "Inside a consult", youtube: "https://www.youtube.com/watch?v=byAc4Gjc5X4&t=4s" },
@@ -53,9 +51,10 @@ export const site = {
       ],
     },
     {
-      name: "Concept edits",
+      name: "Sample edits",
       line: "Concept edits showing how I turn expert talks into clear, visual explainers.",
-      tools: TOOLS,
+      type: "Short-form explainers",
+      cover: { video: "/videos/spec-business-coach-best-hours.mp4", poster: "/images/spec-business-coach-best-hours.jpg" },
       tabs: [
         { title: "Therapist — Saying no without excuses", video: "/videos/spec-therapist-saying-no.mp4", thumb: "/images/spec-therapist-saying-no.jpg" },
         { title: "Leadership — Fairness at work", video: "/videos/spec-leadership-fairness.mp4", thumb: "/images/spec-leadership-fairness.jpg" },
@@ -66,7 +65,8 @@ export const site = {
     },
   ],
 
-  // ── Insights (articles) ──────────────────────────────────────
+  // ── Insights (articles): their own page at /insights/ ────────
+  // Each article gets its own page at /insights/<slug>.
   // Only articles with published: true are shown.
   // body blocks: "a paragraph", { h: "A heading" }, { list: ["…", "…"] },
   //              { youtube: "https://…", title: "Caption" }
@@ -137,12 +137,22 @@ export const site = {
     "Every edit is built around your audience: clean cuts that keep the pace, elegant motion graphics that make ideas easy to follow, and visuals that look as considered as your work. From a single explainer to a steady stream of content, you get videos that feel premium, stay on-brand and are ready to publish.",
     "You bring the knowledge. I make sure it lands.",
   ],
+  // Software logos shown in About (the only place tools are listed).
+  tools: ["premiere", "aftereffects", "davinci", "photoshop", "illustrator", "audition"],
+
   // Photos for the motion-smear block. They alternate.
+  // mask:  a black-and-white cut-out of you (white = you); hovering you lights you up
+  //        and shows the labels below.
   // focus: where your face is in the photo, as [x, y] from 0 to 1 (left/top = 0).
-  // face:  how tall your face is, as a share of the photo's height.
   photos: [
-    { src: "/images/aashif-1.jpg", focus: [0.42, 0.55], face: 0.26 },
-    { src: "/images/aashif-2.jpg", focus: [0.24, 0.45], face: 0.28 },
+    { src: "/images/aashif-1.jpg", mask: "/images/aashif-1-mask.png", focus: [0.37, 0.55] },
+    { src: "/images/aashif-2.jpg", mask: "/images/aashif-2-mask.png", focus: [0.22, 0.48] },
+  ],
+  // Labels that follow the cursor over you in the photo (three small groups).
+  photoLabels: [
+    ["Aashif", "Video editor & motion designer"],
+    ["Editing, motion graphics", "& explainers"],
+    ["hyvprr@gmail.com"],
   ],
   // Statement over the smeared photo.
   meStatement:

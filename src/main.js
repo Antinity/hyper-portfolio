@@ -1,18 +1,11 @@
-import "./style.css";
-import "lenis/dist/lenis.css";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import Lenis from "lenis";
 import { site } from "./config.js";
+import { createShell, heading, fitText, revealSections, footerHTML, reduceMotion, finePointer } from "./shared.js";
 import { createHero } from "./gl/hero.js";
 import { createSmear } from "./gl/smear.js";
-import { videoHTML, initVideos, parseYouTube, ytThumb, esc } from "./video.js";
-import { icon } from "./icons.js";
-
-gsap.registerPlugin(ScrollTrigger);
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-const EASE_OUT = "power3.out";
+import { initVideos, parseYouTube, ytThumb, esc } from "./video.js";
+import { icon, socialIcon, TOOLS } from "./icons.js";
 
 document.title = site.title;
 
@@ -20,108 +13,49 @@ document.title = site.title;
    Markup, generated from config.js
    ═══════════════════════════════════════════════════════════════ */
 
-// Big section heading: the inner span rises through a mask when the section arrives.
-const heading = (text, tag = "h2", cls = "") =>
-  `<${tag} class="h-display rough ${cls}"><span class="mask"><span class="mask__in">${esc(text)}</span></span></${tag}>`;
+const pad = (n) => String(n).padStart(2, "0");
+const thumbOf = (t) => t.thumb || (t.youtube ? ytThumb(parseYouTube(t.youtube).id, "mqdefault") : "");
+const bigOf = (t) => (t.youtube ? ytThumb(parseYouTube(t.youtube).id, "maxresdefault") : t.thumb);
+const chars = (text) =>
+  [...text].map((c) => `<span class="char">${c === " " ? "&nbsp;" : esc(c)}</span>`).join("");
 
-const toolsLine = (tools) => tools.map(esc).join(" · ");
-const articles = site.articles.filter((a) => a.published);
-const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const fmtDate = (d) => dateFmt.format(new Date(d + "T00:00:00Z"));
-const readTime = (a) => {
-  const words = a.body.map((b) => (typeof b === "string" ? b : b.list ? b.list.join(" ") : b.h || "")).join(" ").split(/\s+/).length;
-  return `${Math.max(1, Math.round(words / 220))} min read`;
-};
-
-// Header
-document.getElementById("header").innerHTML = `
-  <a class="header__mark" href="#top" data-scroll aria-label="${esc(site.wordmark)}, back to top">${esc(site.monogram)}</a>
-  <nav class="header__nav" aria-label="Main">
-    <ul>${site.nav.map(([t, h]) => `<li><a class="u" href="${h}" data-scroll>${esc(t)}</a></li>`).join("")}</ul>
-  </nav>
-  <div class="header__end">
-    <a class="btn-pill header__cta" href="#contact" data-scroll>${esc(site.cta)}</a>
-    <button class="header__menu" type="button" aria-expanded="false" aria-controls="menu">
-      <span class="header__menu-lines" aria-hidden="true"></span><span class="header__menu-text">Menu</span>
-    </button>
-  </div>
-`;
-
-// Full-screen menu (phones)
-const menu = document.createElement("div");
-menu.className = "menu";
-menu.id = "menu";
-menu.setAttribute("aria-label", "Menu");
-menu.inert = true;
-menu.innerHTML = `
-  <nav aria-label="Menu"><ul>${site.nav.map(([t, h]) => `<li><a href="${h}" data-scroll>${esc(t)}</a></li>`).join("")}</ul></nav>
-  <a class="menu__mail label" href="mailto:${esc(site.email)}">${esc(site.email)}</a>
-`;
-document.body.appendChild(menu);
-
-// Work: one full section per client
-const tabParts = (title) => {
-  const [a, b] = title.split(" — ");
-  return b ? `<span class="tab__kicker">${esc(a)}</span><span>${esc(b)}</span>` : `<span>${esc(a)}</span>`;
-};
-const tabMedia = (t) => (t.youtube ? { youtube: t.youtube } : { src: t.video, poster: t.thumb });
-const tabThumb = (t) => t.thumb || (t.youtube ? ytThumb(parseYouTube(t.youtube).id, "mqdefault") : "");
-
-const clientHTML = (c, ci) => {
-  const id = `c${ci}`;
+// Work: one full-screen section per client, laid out like the reference's
+// projects: full-bleed media, the name huge in the top left, a row of small
+// thumbnails in the middle, an info row along the bottom.
+const caseHTML = (c, ci) => {
   const tabs = c.tabs.slice(0, 5);
   return `
-  <section class="client" ${ci === 0 ? 'id="work"' : ""} data-reveal aria-labelledby="${id}-name">
-    <div class="client__head">
-      <h2 class="h-display rough client__name" id="${id}-name"><span class="mask"><span class="mask__in">${esc(c.name)}</span></span></h2>
-      <div class="client__about" data-r>
-        <p class="client__line">${esc(c.line)}</p>
-        <p class="client__tools label"><span class="dim">Tools</span> ${toolsLine(c.tools)}</p>
-      </div>
+  <section class="case" ${ci === 0 ? 'id="work"' : ""} aria-labelledby="case-${ci}">
+    <div class="case__media" aria-hidden="true">
+      <video class="case__bg" src="${esc(c.cover.video)}" poster="${esc(c.cover.poster || "")}" muted loop playsinline preload="metadata"></video>
     </div>
-    <div class="client__stage" data-rm>
-      ${tabs.map((t, i) => `
-      <div class="client__panel${i === 0 ? " is-active" : ""}" role="tabpanel" id="${id}-p${i}" aria-labelledby="${id}-t${i}" ${i ? "inert" : ""}>
-        ${videoHTML(tabMedia(t), { label: `Play: ${t.title}` })}
-      </div>`).join("")}
+    <div class="case__shade" aria-hidden="true"></div>
+    <h2 class="case__name rough" id="case-${ci}" data-fit data-fit-max="0.15" aria-label="${esc(c.name)}"><span class="case__line" aria-hidden="true">${chars(c.name)}</span></h2>
+    <div class="case__assets-wrap">
+      <ul class="case__assets" aria-label="${esc(c.name)} videos">
+        ${tabs.map((t, i) => `
+        <li class="asset">
+          <button class="asset__btn" type="button" data-case="${ci}" data-tab="${i}" aria-label="Watch: ${esc(t.title)}">
+            <img src="${esc(thumbOf(t))}" alt="" loading="lazy" decoding="async" />
+          </button>
+        </li>`).join("")}
+      </ul>
     </div>
-    ${tabs.length > 1 ? `
-    <div class="client__tabs" role="tablist" aria-label="${esc(c.name)} videos" data-r>
-      ${tabs.map((t, i) => `
-      <button class="tab" type="button" role="tab" id="${id}-t${i}" aria-controls="${id}-p${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">
-        <span class="tab__thumb"><img src="${esc(tabThumb(t))}" alt="" loading="lazy" decoding="async" /></span>
-        <span class="tab__title">${tabParts(t.title)}</span>
-      </button>`).join("")}
-    </div>` : ""}
+    <div class="case__infos label">
+      <p class="case__info case__info--wide"><span class="dim">What</span><span>${esc(c.line)}</span></p>
+      <p class="case__info"><span class="dim">Format</span><span>${esc(c.type || "")}</span></p>
+      <p class="case__info"><span class="dim">Videos</span><span>${pad(tabs.length)}</span></p>
+      <p class="case__info case__info--end"><span>${finePointer ? "Hover to preview — click to watch" : "Tap a video to watch"}</span></p>
+    </div>
   </section>`;
 };
-
-// Insights
-const coverHTML = (a, i) => `
-  <span class="ins__layer${i === 0 ? " is-on" : ""}" data-slug="${esc(a.slug)}">
-    ${a.cover
-      ? `<img src="${esc(a.cover)}" alt="" loading="lazy" decoding="async" />`
-      : `<span class="ins__type"><span>${esc(a.title)}</span></span>`}
-  </span>`;
-const rowHTML = (a) => `
-  <li>
-    <a class="ins__row" href="#/insights/${esc(a.slug)}" data-slug="${esc(a.slug)}">
-      <span class="ins__fill" aria-hidden="true"></span>
-      <time class="ins__date label" datetime="${esc(a.date)}">${fmtDate(a.date)}</time>
-      <span class="ins__main">
-        <h3 class="ins__title">${esc(a.title)}</h3>
-        <span class="ins__sum">${esc(a.summary)}</span>
-      </span>
-      <span class="ins__meta label"><span>${esc(a.tag)}</span><span>${readTime(a)} ${icon("arrow")}</span></span>
-    </a>
-  </li>`;
 
 // Contact rows
 const row = ({ href, name, value = "", ic, ext = false }) => `
   <li>
     <a class="link-row" href="${esc(href)}" ${ext ? 'target="_blank" rel="noopener"' : ""}>
       <span class="link-row__fill" aria-hidden="true"></span>
-      <span class="link-row__icon" aria-hidden="true">${icon(ic)}</span>
+      <span class="link-row__icon" aria-hidden="true">${socialIcon(ic)}</span>
       <span class="link-row__name">${esc(name)}</span>
       <span class="link-row__value">${esc(value)}</span>
       <span class="link-row__go" aria-hidden="true">${icon("arrow")}</span>
@@ -140,30 +74,40 @@ document.getElementById("app").innerHTML = `
   ${site.showreel ? `
   <section class="reel" id="showreel" data-reveal>
     ${heading(site.showreel.title || "Showreel")}
-    <div class="reel__frame" data-rm>${videoHTML(site.showreel.video, { label: "Play the showreel" })}</div>
-  </section>` : ""}
-
-  ${site.clients.map(clientHTML).join("")}
-
-  ${articles.length ? `
-  <section class="ins" id="insights" data-reveal>
-    ${heading("Insights")}
-    <div class="ins__grid">
-      <div class="ins__cover" data-rm aria-hidden="true"><div class="ins__frame">${articles.map(coverHTML).join("")}</div></div>
-      <ol class="ins__list" data-r>${articles.map(rowHTML).join("")}</ol>
+    <div class="reel__frame" data-rm>
+      <div class="vid" data-src="${esc(site.showreel.video.src)}">
+        <video src="${esc(site.showreel.video.src)}" poster="${esc(site.showreel.video.poster || "")}" muted loop playsinline preload="none"></video>
+        <button class="vid__open" type="button" aria-label="Play the showreel, full screen with sound"><span class="vid__hint label" aria-hidden="true">Play with sound</span></button>
+      </div>
     </div>
   </section>` : ""}
+
+  <div class="cases">
+    <h2 class="sr-only">Work</h2>
+    ${site.clients.map(caseHTML).join("")}
+  </div>
 
   <section class="about" id="about" data-reveal>
     ${heading("About")}
     <div class="about__body" data-r>
       ${site.aboutBody.map((t, i, a) => `<p class="${i === a.length - 1 ? "about__close" : ""}">${esc(t)}</p>`).join("")}
-      <p class="about__tools label"><span class="dim">Tools</span> ${toolsLine(site.tools)}</p>
+      <div class="tools">
+        <p class="label dim">Tools</p>
+        <ul class="tools__list">
+          ${site.tools.map((k) => TOOLS[k]).filter(Boolean).map((t) => `<li class="tool">${t.svg}<span>${esc(t.name)}</span></li>`).join("")}
+        </ul>
+      </div>
     </div>
   </section>
+
   <div class="me" data-reveal>
-    <canvas class="me__gl" aria-hidden="true"></canvas>
     <p class="me__statement" data-r>${esc(site.meStatement)}</p>
+    <div class="me__frame" data-rm>
+      <canvas class="me__gl" aria-hidden="true"></canvas>
+    </div>
+    <div class="me__labels label" aria-hidden="true">
+      ${site.photoLabels.map((g) => `<p class="me__label">${g.map(esc).join("<br />")}</p>`).join("")}
+    </div>
   </div>
 
   <section class="services" id="services" data-reveal>
@@ -185,202 +129,100 @@ document.getElementById("app").innerHTML = `
       <li>
         <button class="link-row" type="button" data-copy="${esc(site.discord)}" aria-label="Copy Discord handle ${esc(site.discord)}">
           <span class="link-row__fill" aria-hidden="true"></span>
-          <span class="link-row__icon" aria-hidden="true">${icon("discord")}</span>
+          <span class="link-row__icon" aria-hidden="true">${socialIcon("discord")}</span>
           <span class="link-row__name">Discord</span>
           <span class="link-row__value">${esc(site.discord)}</span>
           <span class="link-row__go link-row__copy label"><span data-copy-label>Copy</span><span class="ic-copy">${icon("copy")}</span><span class="ic-check">${icon("check")}</span></span>
         </button>
       </li>
     </ul>
-    <p class="footer__mark display rough" data-fit aria-hidden="true">${esc(site.wordmark)}</p>
-    <div class="footer__bottom label">
-      <span>${esc(site.footer)}</span>
-      <a class="u" href="#top" data-scroll>Back to top</a>
-    </div>
+    ${footerHTML()}
   </section>
 `;
 
 /* ═══════════════════════════════════════════════════════════════
-   Smooth scroll: Lenis on GSAP's ticker so both share one clock
+   Shell: header, menu, smooth scroll
    ═══════════════════════════════════════════════════════════════ */
-const lenis = new Lenis({ lerp: 0.125, wheelMultiplier: 1, smoothWheel: !reduceMotion });
-if (import.meta.env.DEV) window.__lenis = lenis;
-lenis.on("scroll", ScrollTrigger.update);
-gsap.ticker.add((t) => lenis.raf(t * 1000));
-gsap.ticker.lagSmoothing(0);
-
-const goTo = (hash) => {
-  const el = document.querySelector(hash);
-  if (el) lenis.scrollTo(el, { duration: reduceMotion ? 0 : 1.6, easing: (x) => 1 - Math.pow(1 - x, 4) });
-};
-document.addEventListener("click", (e) => {
-  const a = e.target.closest("[data-scroll]");
-  if (!a) return;
-  e.preventDefault();
-  if (menuOpen) setMenu(false);
-  goTo(a.getAttribute("href"));
-});
-
-/* ═══════════════════════════════════════════════════════════════
-   Header: hides on the way down, back as soon as you scroll up
-   ═══════════════════════════════════════════════════════════════ */
-const header = document.getElementById("header");
-const menuBtn = header.querySelector(".header__menu");
-let lastY = 0;
-let menuOpen = false;
-lenis.on("scroll", ({ scroll }) => {
-  const dy = scroll - lastY;
-  lastY = scroll;
-  if (scroll < 24 || menuOpen) header.classList.remove("is-hidden");
-  else if (dy > 0 && scroll > header.offsetHeight) header.classList.add("is-hidden");
-  else if (dy < -1) header.classList.remove("is-hidden");
-});
-
-function setMenu(open) {
-  menuOpen = open;
-  document.documentElement.classList.toggle("menu-open", open);
-  menu.classList.toggle("is-open", open);
-  menu.inert = !open;
-  menuBtn.setAttribute("aria-expanded", String(open));
-  menuBtn.querySelector(".header__menu-text").textContent = open ? "Close" : "Menu";
-  if (open) { lenis.stop(); header.classList.remove("is-hidden"); menu.querySelector("a").focus(); }
-  else lenis.start();
-}
-menuBtn.addEventListener("click", () => setMenu(!menuOpen));
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && menuOpen) { setMenu(false); menuBtn.focus(); } });
-window.matchMedia("(min-width: 901px)").addEventListener("change", (e) => { if (e.matches && menuOpen) setMenu(false); });
-
-/* ═══════════════════════════════════════════════════════════════
-   Video + client tabs
-   ═══════════════════════════════════════════════════════════════ */
-const videos = initVideos({ onOpen: () => lenis.stop(), onClose: () => { if (!readerOpen && !menuOpen) lenis.start(); } });
-
-document.querySelectorAll(".client").forEach((sec) => {
-  const tabs = [...sec.querySelectorAll('[role="tab"]')];
-  const panels = [...sec.querySelectorAll('[role="tabpanel"]')];
-  const strip = sec.querySelector(".client__tabs");
-  let active = 0;
-  const select = (i, focus = false) => {
-    if (i === active) return;
-    const prev = panels[active];
-    prev.classList.remove("is-active");
-    prev.inert = true;
-    videos.resetEmbeds(prev);
-    tabs[active].setAttribute("aria-selected", "false");
-    tabs[active].tabIndex = -1;
-    active = i;
-    panels[i].classList.add("is-active");
-    panels[i].inert = false;
-    tabs[i].setAttribute("aria-selected", "true");
-    tabs[i].tabIndex = 0;
-    if (focus) tabs[i].focus({ preventScroll: true });
-    // Keep the chosen tab in view in the swipeable row (phones), without moving the page.
-    if (strip && strip.scrollWidth > strip.clientWidth) {
-      const t = tabs[i];
-      strip.scrollTo({ left: t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2, behavior: reduceMotion ? "auto" : "smooth" });
-    }
-    videos.sync();
-  };
-  tabs.forEach((t, i) => {
-    t.addEventListener("click", () => select(i));
-    // Hover switches too, unless a YouTube video is playing here (don't cut it off).
-    if (finePointer) t.addEventListener("pointerenter", () => { if (!sec.querySelector(".yt.is-live")) select(i); });
-    t.addEventListener("keydown", (e) => {
-      const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-      if (k) { e.preventDefault(); select((active + k + tabs.length) % tabs.length, true); }
-      if (e.key === "Home") { e.preventDefault(); select(0, true); }
-      if (e.key === "End") { e.preventDefault(); select(tabs.length - 1, true); }
+const { lenis, lock, unlock, goTo } = createShell();
+const videos = initVideos({
+  onOpen: lock,
+  onClose: () => {
+    unlock();
+    // Background loops on screen pick up again.
+    document.querySelectorAll(".case__bg").forEach((v) => {
+      const r = v.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < innerHeight) v.play().catch(() => {});
     });
+  },
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   Work
+   ═══════════════════════════════════════════════════════════════ */
+
+// Background loops play only while their section is on screen.
+const bgIO = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (e.isIntersecting && !videos.isOpen) e.target.play().catch(() => {});
+    else e.target.pause();
+  }
+}, { threshold: 0.05 });
+document.querySelectorAll(".case__bg").forEach((v) => bgIO.observe(v));
+
+// Hover a thumbnail: the row turns into empty frames and a large preview of
+// that video appears in the middle of the screen (as on the reference).
+const peek = document.createElement("div");
+peek.className = "peek";
+peek.setAttribute("aria-hidden", "true");
+peek.innerHTML = `<img class="peek__img" alt="" /><video class="peek__vid" muted loop playsinline></video>`;
+document.querySelector(".cases").appendChild(peek); // same stacking context as the thumbnail rows, which sit above it
+const peekImg = peek.querySelector("img");
+const peekVid = peek.querySelector("video");
+let peekKey = null;
+function showPeek(t, key) {
+  if (key === peekKey) return;
+  peekKey = key;
+  peek.classList.remove("is-sharp");
+  peekImg.src = bigOf(t) || "";
+  if (t.video) {
+    peekVid.src = t.video;
+    peekVid.play().catch(() => {});
+    peek.classList.add("has-video");
+  } else {
+    peekVid.pause();
+    peekVid.removeAttribute("src");
+    peek.classList.remove("has-video");
+  }
+  const ready = () => { if (peekKey === key) peek.classList.add("is-sharp"); };
+  if (t.video) peekVid.addEventListener("playing", ready, { once: true });
+  else if (peekImg.complete) requestAnimationFrame(ready);
+  else peekImg.addEventListener("load", ready, { once: true });
+  peek.classList.add("is-on");
+}
+function hidePeek() {
+  peekKey = null;
+  peek.classList.remove("is-on", "is-sharp");
+  peekVid.pause();
+}
+
+document.querySelectorAll(".case__assets").forEach((list) => {
+  list.addEventListener("pointerleave", () => { list.classList.remove("is-hovered"); hidePeek(); });
+});
+document.querySelectorAll(".asset__btn").forEach((b) => {
+  const t = site.clients[b.dataset.case].tabs[b.dataset.tab];
+  if (finePointer) {
+    b.addEventListener("pointerenter", () => { b.closest(".case__assets").classList.add("is-hovered"); showPeek(t, b.dataset.case + "-" + b.dataset.tab); });
+  }
+  b.addEventListener("click", () => {
+    hidePeek();
+    b.closest(".case__assets").classList.remove("is-hovered");
+    document.querySelectorAll(".case__bg").forEach((v) => v.pause());
+    if (t.youtube) videos.openYouTube(t.youtube);
+    else videos.openFile(t.video);
   });
 });
-
-/* ═══════════════════════════════════════════════════════════════
-   Insights: row hover swaps the cover; rows open a reading overlay
-   ═══════════════════════════════════════════════════════════════ */
-const layers = [...document.querySelectorAll(".ins__layer")];
-const showCover = (slug) => {
-  const next = layers.find((l) => l.dataset.slug === slug);
-  const cur = layers.find((l) => l.classList.contains("is-on"));
-  if (!next || next === cur) return;
-  layers.forEach((l) => l.classList.remove("was-on"));
-  cur?.classList.replace("is-on", "was-on");
-  next.classList.add("is-on");
-};
-document.querySelectorAll(".ins__row").forEach((r) => {
-  r.addEventListener("pointerenter", () => showCover(r.dataset.slug));
-  r.addEventListener("focus", () => showCover(r.dataset.slug));
-});
-
-const reader = document.createElement("div");
-reader.className = "reader";
-reader.setAttribute("role", "dialog");
-reader.setAttribute("aria-modal", "true");
-reader.setAttribute("aria-labelledby", "reader-title");
-reader.dataset.lenisPrevent = "";
-reader.inert = true;
-document.body.appendChild(reader);
-let readerOpen = false;
-let readerFrom = null;
-let openedInPage = false;
-
-const blockHTML = (b) => {
-  if (typeof b === "string") return `<p>${esc(b)}</p>`;
-  if (b.h) return `<h2>${esc(b.h)}</h2>`;
-  if (b.list) return `<ul>${b.list.map((li) => `<li>${esc(li)}</li>`).join("")}</ul>`;
-  if (b.youtube) return `<figure>${videoHTML({ youtube: b.youtube }, { label: `Play: ${b.title || "video"}` })}${b.title ? `<figcaption class="label">${esc(b.title)}</figcaption>` : ""}</figure>`;
-  return "";
-};
-
-function openArticle(slug) {
-  const a = articles.find((x) => x.slug === slug);
-  if (!a) return false;
-  reader.innerHTML = `
-    <div class="reader__bar">
-      <span class="label">Insights</span>
-      <button class="btn-pill reader__close" type="button">Close</button>
-    </div>
-    <article class="reader__article">
-      <p class="reader__meta label"><time datetime="${esc(a.date)}">${fmtDate(a.date)}</time><span>${esc(a.tag)}</span><span>${readTime(a)}</span></p>
-      <h1 id="reader-title">${esc(a.title)}</h1>
-      ${a.body.map(blockHTML).join("")}
-    </article>`;
-  videos.bind(reader);
-  reader.querySelector(".reader__close").addEventListener("click", closeArticle);
-  reader.scrollTop = 0;
-  if (!readerOpen) readerFrom = document.activeElement;
-  readerOpen = true;
-  reader.inert = false;
-  reader.classList.add("is-open");
-  document.documentElement.classList.add("reader-open");
-  document.title = `${a.title} — ${site.wordmark}`;
-  lenis.stop();
-  reader.querySelector(".reader__close").focus({ preventScroll: true });
-  return true;
-}
-function hideArticle() {
-  if (!readerOpen) return;
-  readerOpen = false;
-  reader.classList.remove("is-open");
-  reader.inert = true;
-  videos.resetEmbeds(reader);
-  document.documentElement.classList.remove("reader-open");
-  document.title = site.title;
-  if (!menuOpen) lenis.start();
-  readerFrom?.focus?.({ preventScroll: true });
-}
-function closeArticle() {
-  // Opened from the list: go back to the page entry. Opened from a link: drop the hash.
-  if (openedInPage) history.back();
-  else { history.replaceState(null, "", location.pathname + location.search); hideArticle(); }
-}
-const route = () => {
-  const m = location.hash.match(/^#\/insights\/([\w-]+)$/);
-  if (m) openArticle(m[1]);
-  else hideArticle();
-};
-document.querySelectorAll(".ins__row").forEach((r) => r.addEventListener("click", () => (openedInPage = true)));
-window.addEventListener("hashchange", route);
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && readerOpen && document.querySelector(".player")?.hidden !== false) closeArticle(); });
+// The page can scroll the hovered thumbnail away from under a still cursor.
+lenis.on("scroll", () => { if (peekKey && !document.querySelector(".case__assets:hover")) { document.querySelectorAll(".case__assets").forEach((l) => l.classList.remove("is-hovered")); hidePeek(); } });
 
 /* ═══════════════════════════════════════════════════════════════
    Discord: copy to clipboard
@@ -406,22 +248,6 @@ document.querySelectorAll("[data-copy]").forEach((btn) =>
   })
 );
 
-/* Fit a single-line display word to the full content width (footer wordmark). */
-function fitText() {
-  document.querySelectorAll("[data-fit]").forEach((el) => {
-    el.style.fontSize = "";
-    const cs = getComputedStyle(el);
-    const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const probe = document.createElement("span");
-    probe.textContent = el.textContent;
-    probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
-    el.appendChild(probe);
-    const ratio = avail / probe.getBoundingClientRect().width;
-    probe.remove();
-    el.style.fontSize = parseFloat(cs.fontSize) * ratio * 0.985 + "px";
-  });
-}
-
 /* ═══════════════════════════════════════════════════════════════
    WebGL
    ═══════════════════════════════════════════════════════════════ */
@@ -441,12 +267,35 @@ const smear = createSmear({ canvas: document.querySelector(".me__gl"), photos: s
 if (import.meta.env.DEV) window.__smear = smear;
 let meProgress = 0.5;
 
+// Labels follow the cursor over the person, each group with its own lag
+// (on the reference they trail at slightly different speeds).
+const me = document.querySelector(".me");
+const labelBox = me.querySelector(".me__labels");
+const labelFollow = [...labelBox.children].map((el, i) => ({
+  x: gsap.quickTo(el, "x", { duration: 0.3 + i * 0.12, ease: "power3.out" }),
+  y: gsap.quickTo(el, "y", { duration: 0.3 + i * 0.12, ease: "power3.out" }),
+}));
+const cursor = { x: -1e4, y: -1e4 };
+if (finePointer) window.addEventListener("pointermove", (e) => { cursor.x = e.clientX; cursor.y = e.clientY; });
+let labelsOn = false;
+// Every frame while shown, so they also keep up when the page scrolls under a still cursor.
+function placeLabels(on) {
+  const r = me.getBoundingClientRect();
+  const x = cursor.x - r.left, y = cursor.y - r.top;
+  if (on && !labelsOn) [...labelBox.children].forEach((el) => gsap.set(el, { x, y })); // appear at the cursor
+  if (on) labelFollow.forEach((f) => { f.x(x); f.y(y); });
+  labelsOn = on;
+  labelBox.classList.toggle("is-on", on);
+  labelBox.classList.toggle("is-flip", x > r.width - 300); // near the right edge: to the cursor's left
+}
+
 gsap.ticker.add((time) => {
   const t = reduceMotion ? 0 : time;
   hero.uniforms.uScroll.value = lenis.scroll / window.innerHeight; // wordmark moves 1:1 with the page
-  hero.setVisible(lenis.scroll < window.innerHeight * 1.2); // the next section is solid black by then
+  hero.setVisible(lenis.scroll < window.innerHeight * 1.2); // the next section covers it by then
   hero.render(t);
   smear.render(t, reduceMotion ? 0 : lenis.velocity, meProgress);
+  if (smear.state.hovering || labelsOn) placeLabels(smear.state.hovering);
   servicesField.render(t);
 });
 
@@ -458,12 +307,12 @@ ScrollTrigger.create({
 });
 
 /* Photos: alternate on every return to the section and every ~6s while it's on
-   screen. The switch runs through the smear. */
+   screen (not while you're hovering). The switch runs through the smear. */
 let swapTimer = null;
 let meSeen = false;
 let switching = false;
 function switchPhoto() {
-  if (switching) return;
+  if (switching || smear.state.hovering) return;
   const mix = smear.beginSwitch();
   if (!mix) return;
   switching = true;
@@ -518,9 +367,11 @@ const seen = sessionStorage.getItem("hyvpr-intro");
 const heroIn = (tl, at) => {
   tl.to(hero.uniforms.uField, { value: 1, duration: 2, ease: "power2.out" }, at)
     .to(hero.uniforms.uReveal, { value: 1, duration: 1.6, ease: "power2.inOut" }, at + 0.1)
-    .from(".header > *, .hero__tag, .hero__scroll", { y: 24, opacity: 0, duration: 1, ease: EASE_OUT }, at + 0.35);
+    .from(".header > *, .hero__tag, .hero__scroll", { y: 24, opacity: 0, duration: 1, ease: "power3.out" }, at + 0.35);
 };
-if (reduceMotion) {
+// Arrived from another page with a section in the address (e.g. /#about).
+const arrivedAt = location.hash && location.hash !== "#top" && document.querySelector(location.hash) ? location.hash : null;
+if (reduceMotion || arrivedAt) {
   loader?.remove();
   hero.uniforms.uField.value = 1;
   hero.uniforms.uReveal.value = 1;
@@ -529,39 +380,59 @@ if (reduceMotion) {
   heroIn(gsap.timeline(), 0);
 } else {
   sessionStorage.setItem("hyvpr-intro", "1");
-  if (location.hash === "" || location.hash === "#top") window.scrollTo(0, 0);
-  lenis.stop();
+  window.scrollTo(0, 0);
+  lock();
   const pct = loader.querySelector(".loader__pct");
   const count = { v: 0 };
-  const tl = gsap.timeline({ onComplete: () => { loader.remove(); if (!readerOpen && !menuOpen) lenis.start(); } });
+  const tl = gsap.timeline({ onComplete: () => { loader.remove(); unlock(); } });
   tl.to(".loader__word", { yPercent: 0, duration: 0.8, ease: "expo.out" }, 0.05)
     .to(count, { v: 100, duration: 1.15, ease: "power2.inOut", onUpdate: () => (pct.textContent = `${Math.round(count.v)}%`) }, 0)
     .to(".loader__word", { yPercent: -105, duration: 0.6, ease: "power3.in" }, 1.2)
     .to(loader, { yPercent: -100, duration: 0.85, ease: "expo.inOut" }, 1.3);
   heroIn(tl, 1.6);
 }
+if (arrivedAt) requestAnimationFrame(() => { ScrollTrigger.refresh(); goTo(arrivedAt, true); });
 
 /* ═══════════════════════════════════════════════════════════════
-   Section reveals: heading rises through its mask, then the section's
-   text and media come up together. Once per section.
+   Scroll animations
    ═══════════════════════════════════════════════════════════════ */
-if (!reduceMotion) {
-  document.querySelectorAll("[data-reveal]").forEach((sec) => {
-    const head = sec.querySelectorAll(".mask__in");
-    const items = sec.querySelectorAll("[data-r]");
-    const media = sec.querySelectorAll("[data-rm]");
-    // Plays once. (Not once: true: a trigger that kills itself during a refresh,
-    // e.g. when the page loads scrolled down, breaks the triggers made after it.)
-    const tl = gsap.timeline({ scrollTrigger: { trigger: sec, start: "top 78%", toggleActions: "play none none none" } });
-    if (head.length) tl.fromTo(head, { y: 28, clipPath: "inset(100% 0% -20% 0%)" }, { y: 0, clipPath: "inset(-20% 0% -20% 0%)", duration: 0.95, ease: EASE_OUT }, 0);
-    if (items.length) tl.fromTo(items, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.9, ease: EASE_OUT, clearProps: "transform" }, 0.18);
-    if (media.length) tl.fromTo(media, { scale: 1.04, opacity: 0 }, { scale: 1, opacity: 1, duration: 1.3, ease: "power2.out", clearProps: "transform" }, 0.12);
-  });
+revealSections();
 
-  // Footer wordmark: arrives eaten away and fills in.
+// Work, measured on the reference:
+// - the media drifts from -20% to +20% of the section's height while the
+//   section crosses the screen (scrubbed, linear);
+// - the thumbnail row moves from +200% to -200% of its own height over the
+//   same distance, so it travels faster than the page;
+// - when the section's top reaches ~75% of the screen the name's letters rise
+//   out of their mask one after another;
+// - at ~45% the thumbnails fly in from spread-out positions (the outer ones
+//   from twice their width away, slightly up/down, at 60% size).
+gsap.utils.toArray(".case").forEach((c) => {
+  if (reduceMotion) return;
+  const pass = { trigger: c, start: "top bottom", end: "bottom top", scrub: true };
+  gsap.fromTo(c.querySelector(".case__media"), { yPercent: -20 }, { yPercent: 20, ease: "none", scrollTrigger: pass });
+  gsap.fromTo(c.querySelector(".case__assets"), { yPercent: 200 }, { yPercent: -200, ease: "none", scrollTrigger: pass });
+  gsap.fromTo(c.querySelectorAll(".char"), { yPercent: 100 }, {
+    yPercent: 0, duration: 1, ease: "power3.out", stagger: 0.07,
+    scrollTrigger: { trigger: c, start: "top 75%", toggleActions: "play none none none" },
+  });
+  const items = [...c.querySelectorAll(".asset")];
+  const half = (items.length - 1) / 2;
+  const at = (i) => (half ? (i - half) / half : 0);
+  gsap.fromTo(items, {
+    xPercent: (i) => at(i) * 200, yPercent: (i) => -at(i) * 20, scale: 0.6, opacity: 0,
+  }, {
+    xPercent: 0, yPercent: 0, scale: 1, opacity: 1, duration: 0.9, ease: "power3.out",
+    scrollTrigger: { trigger: c, start: "top 45%", toggleActions: "play none none none" },
+  });
+  gsap.fromTo(c.querySelectorAll(".case__info"), { yPercent: 110, opacity: 0 }, {
+    yPercent: 0, opacity: 1, duration: 0.9, ease: "power3.out", stagger: 0.06,
+    scrollTrigger: { trigger: c, start: "top 45%", toggleActions: "play none none none" },
+  });
+});
+
+// Footer wordmark: arrives eaten away and fills in.
+if (!reduceMotion) {
   const st = { trigger: ".footer__mark", start: "top bottom", end: "bottom bottom", scrub: true };
   gsap.fromTo("#rough-foot feDisplacementMap", { attr: { scale: 70 } }, { attr: { scale: 4 }, ease: "power2.out", scrollTrigger: st });
 }
-
-// A shared article link (#/insights/slug) opens straight away.
-route();
