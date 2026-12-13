@@ -2,31 +2,47 @@
   Video behaviour for the whole site.
 
   Local MP4s    <div class="vid" data-src="/videos/x.mp4"> with a <video muted loop>
-                inside. They play only while on screen, and a click opens the
-                full-screen player with sound.
-  YouTube       <button class="yt" data-id="…" data-start="30"> showing only the
-                thumbnail. The iframe is created on click, so nothing from
-                YouTube loads until someone asks for it.
+                inside. They play only while on screen and not inside an [inert]
+                (hidden) tab, and a click opens the full-screen player with sound.
+  YouTube       <div class="yt"> with a thumbnail button. The iframe is created on
+                click, so nothing from YouTube loads until someone asks for it.
+                resetEmbeds() takes live iframes out again (used when a tab is hidden).
 */
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// "https://www.youtube.com/watch?v=ID&t=30s" (or youtu.be/ID?t=30) -> { id, start }
+export function parseYouTube(url) {
+  const u = new URL(url);
+  const id = u.hostname.includes("youtu.be") ? u.pathname.slice(1) : u.searchParams.get("v");
+  const t = u.searchParams.get("t") || u.searchParams.get("start") || "0";
+  const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/) || [];
+  const start = (Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0);
+  return { id, start };
+}
+
+export const ytThumb = (id, size = "hqdefault") => `https://i.ytimg.com/vi/${id}/${size}.jpg`;
 
 /* ── Markup ─────────────────────────────────────────────────── */
 
-export function videoHTML(video, { label = "Play video", sound = false } = {}) {
+// video: { youtube: "https://…" } or { src: "/videos/x.mp4", poster? }
+export function videoHTML(video, { label = "Play video" } = {}) {
   if (video.youtube) {
-    const id = esc(video.youtube);
+    const { id, start } = parseYouTube(video.youtube);
     return `
-    <button class="yt" type="button" data-id="${id}" data-start="${Number(video.start) || 0}" aria-label="${esc(label)}">
-      <img src="https://i.ytimg.com/vi/${id}/maxresdefault.jpg" data-fallback="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy" decoding="async" />
-      <span class="play" aria-hidden="true"></span>
-    </button>`;
+    <div class="yt" data-id="${esc(id)}" data-start="${start}">
+      <button class="yt__btn" type="button" aria-label="${esc(label)}">
+        <img src="${ytThumb(id, "maxresdefault")}" data-fallback="${ytThumb(id)}" alt="" loading="lazy" decoding="async" />
+        <span class="play" aria-hidden="true"></span>
+      </button>
+    </div>`;
   }
   return `
     <div class="vid" data-src="${esc(video.src)}">
       <video src="${esc(video.src)}" ${video.poster ? `poster="${esc(video.poster)}"` : ""} muted loop playsinline preload="none"></video>
-      <button class="vid__open" type="button" aria-label="${esc(label)}, full screen with sound"></button>
-      ${sound ? `<button class="vid__sound label" type="button" aria-pressed="false">Sound off</button>` : ""}
+      <button class="vid__open" type="button" aria-label="${esc(label)}, full screen with sound">
+        <span class="vid__hint label" aria-hidden="true">Play with sound</span>
+      </button>
     </div>`;
 }
 
@@ -37,13 +53,26 @@ export function initVideos({ onOpen, onClose } = {}) {
   const player = document.createElement("div");
   player.className = "player";
   player.hidden = true;
+  player.setAttribute("role", "dialog");
+  player.setAttribute("aria-modal", "true");
+  player.setAttribute("aria-label", "Video player");
   player.innerHTML = `
     <video class="player__video" controls playsinline></video>
-    <button class="player__close label" type="button">Close</button>`;
+    <button class="player__close btn-pill" type="button">Close</button>`;
   document.body.appendChild(player);
   const big = player.querySelector("video");
   let returnFocus = null;
   let source = null; // the inline video the player was opened from
+
+  // Local videos: play only while on screen and in a visible tab.
+  const visible = new Set();
+  const canPlay = (v) => visible.has(v) && player.hidden && !v.closest("[inert]");
+  const sync = () => {
+    document.querySelectorAll(".vid video").forEach((v) => {
+      if (canPlay(v)) v.play().catch(() => {});
+      else if (!v.paused) v.pause();
+    });
+  };
 
   function open(vid) {
     source = vid.querySelector("video");
@@ -54,7 +83,7 @@ export function initVideos({ onOpen, onClose } = {}) {
     big.muted = false;
     player.hidden = false;
     requestAnimationFrame(() => player.classList.add("is-open"));
-    source.pause();
+    sync();
     big.play().catch(() => {}); // if sound is blocked the controls are right there
     player.querySelector(".player__close").focus();
     onOpen?.();
@@ -67,7 +96,7 @@ export function initVideos({ onOpen, onClose } = {}) {
     big.removeAttribute("src");
     big.load();
     player.hidden = true;
-    if (source && visible.has(source)) source.play().catch(() => {});
+    sync();
     returnFocus?.focus?.();
     onClose?.();
   }
@@ -75,51 +104,54 @@ export function initVideos({ onOpen, onClose } = {}) {
   player.addEventListener("click", (e) => { if (e.target !== big) close(); });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 
-  // Local videos: play only while on screen.
-  const visible = new Set();
   const io = new IntersectionObserver((entries) => {
     for (const e of entries) {
-      const v = e.target;
-      if (e.isIntersecting) {
-        visible.add(v);
-        if (player.hidden) v.play().catch(() => {});
-      } else {
-        visible.delete(v);
-        v.pause();
-      }
+      if (e.isIntersecting) visible.add(e.target);
+      else visible.delete(e.target);
     }
+    sync();
   }, { threshold: 0.25 });
 
-  document.querySelectorAll(".vid").forEach((vid) => {
-    const v = vid.querySelector("video");
-    io.observe(v);
-    vid.querySelector(".vid__open").addEventListener("click", () => open(vid));
-    const sound = vid.querySelector(".vid__sound");
-    sound?.addEventListener("click", () => {
-      v.muted = !v.muted;
-      sound.textContent = v.muted ? "Sound off" : "Sound on";
-      sound.setAttribute("aria-pressed", String(!v.muted));
-      if (!v.muted) v.play().catch(() => {});
+  // Wire up every video inside root (call again for markup added later).
+  function bind(root = document) {
+    root.querySelectorAll(".vid:not([data-bound])").forEach((vid) => {
+      vid.dataset.bound = "";
+      io.observe(vid.querySelector("video"));
+      vid.querySelector(".vid__open").addEventListener("click", () => open(vid));
     });
-  });
 
-  // YouTube: thumbnail first, iframe on click.
-  document.querySelectorAll(".yt").forEach((btn) => {
-    const img = btn.querySelector("img");
-    // Some videos have no max-resolution thumbnail: YouTube then serves a tiny grey image.
-    const useFallback = () => { if (img.dataset.fallback) { img.src = img.dataset.fallback; delete img.dataset.fallback; } };
-    img.addEventListener("error", useFallback);
-    img.addEventListener("load", () => { if (img.naturalWidth <= 120) useFallback(); });
-    btn.addEventListener("click", () => {
-      const frame = document.createElement("iframe");
-      frame.className = "yt yt--live";
-      frame.src = `https://www.youtube-nocookie.com/embed/${btn.dataset.id}?autoplay=1&rel=0&start=${btn.dataset.start}`;
-      frame.title = btn.getAttribute("aria-label");
-      frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-      frame.allowFullscreen = true;
-      btn.replaceWith(frame);
+    root.querySelectorAll(".yt:not([data-bound])").forEach((yt) => {
+      yt.dataset.bound = "";
+      const btn = yt.querySelector(".yt__btn");
+      const img = btn.querySelector("img");
+      // Some videos have no max-resolution thumbnail: YouTube then serves a tiny grey image.
+      const useFallback = () => { if (img.dataset.fallback) { img.src = img.dataset.fallback; delete img.dataset.fallback; } };
+      img.addEventListener("error", useFallback);
+      img.addEventListener("load", () => { if (img.naturalWidth <= 120) useFallback(); });
+      btn.addEventListener("click", () => {
+        const frame = document.createElement("iframe");
+        frame.className = "yt__live";
+        frame.src = `https://www.youtube-nocookie.com/embed/${yt.dataset.id}?autoplay=1&rel=0&start=${yt.dataset.start}`;
+        frame.title = btn.getAttribute("aria-label");
+        frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+        frame.allowFullscreen = true;
+        yt.appendChild(frame);
+        yt.classList.add("is-live");
+        btn.hidden = true;
+        frame.focus();
+      });
     });
-  });
+  }
+  bind();
 
-  return { open, close };
+  // Stop any playing YouTube embed inside root by putting the thumbnail back.
+  function resetEmbeds(root) {
+    root.querySelectorAll(".yt.is-live").forEach((yt) => {
+      yt.querySelector(".yt__live")?.remove();
+      yt.classList.remove("is-live");
+      yt.querySelector(".yt__btn").hidden = false;
+    });
+  }
+
+  return { open, close, sync, bind, resetEmbeds };
 }

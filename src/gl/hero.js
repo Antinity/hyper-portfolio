@@ -59,6 +59,7 @@ uniform float uStrength;  // 1 while the mouse moves
 uniform float uSigma;     // width of the painted line (aspect space)
 uniform float uCutRadius; // half-width of the letter cut (aspect space)
 uniform float uCutDecay;  // per-frame fade of the letter cut
+uniform float uShift;     // how far the page moved under the canvas this frame (uv, up = +)
 
 float segDist(vec2 p, vec2 a, vec2 b) {
   vec2 ab = b - a, ap = p - a;
@@ -68,19 +69,23 @@ float segDist(vec2 p, vec2 a, vec2 b) {
 
 void main() {
   // Diffusion: centre + 8 samples on a ring. Spread per axis = 0.75 * r^2 / 2.
+  // The trail belongs to the page: read last frame from where the content
+  // was, so marks scroll away with it. Rows coming in from outside start empty.
+  vec2 b = vUv - vec2(0.0, uShift);
+  float inside = step(0.0, b.y) * step(b.y, 1.0);
   vec2 o = uTexel * uBlur;
-  vec2 prev = texture2D(uPrev, vUv).rg;
+  vec2 prev = texture2D(uPrev, b).rg * inside;
   float t = prev.r * 0.25;
   float ring = 0.0;
-  ring += texture2D(uPrev, vUv + vec2( o.x, 0.0)).r;
-  ring += texture2D(uPrev, vUv + vec2(-o.x, 0.0)).r;
-  ring += texture2D(uPrev, vUv + vec2(0.0,  o.y)).r;
-  ring += texture2D(uPrev, vUv + vec2(0.0, -o.y)).r;
-  ring += texture2D(uPrev, vUv + o * 0.7071).r;
-  ring += texture2D(uPrev, vUv - o * 0.7071).r;
-  ring += texture2D(uPrev, vUv + vec2(o.x, -o.y) * 0.7071).r;
-  ring += texture2D(uPrev, vUv + vec2(-o.x, o.y) * 0.7071).r;
-  t = (t + ring * 0.75 / 8.0) * uDecay;
+  ring += texture2D(uPrev, b + vec2( o.x, 0.0)).r;
+  ring += texture2D(uPrev, b + vec2(-o.x, 0.0)).r;
+  ring += texture2D(uPrev, b + vec2(0.0,  o.y)).r;
+  ring += texture2D(uPrev, b + vec2(0.0, -o.y)).r;
+  ring += texture2D(uPrev, b + o * 0.7071).r;
+  ring += texture2D(uPrev, b - o * 0.7071).r;
+  ring += texture2D(uPrev, b + vec2(o.x, -o.y) * 0.7071).r;
+  ring += texture2D(uPrev, b + vec2(-o.x, o.y) * 0.7071).r;
+  t = (t + ring * inside * 0.75 / 8.0) * uDecay;
 
   // Paint a soft line along the mouse path since last frame.
   vec2 k = vec2(uAspect, 1.0);
@@ -227,8 +232,9 @@ function makeRamp() {
   return tex;
 }
 
-// text: the wordmark, or null to use the field as a plain section background.
-export function createHero({ canvas, text = null, font = '700 100px "Inter Tight"' }) {
+// textEl: the element whose text, size and position the wordmark copies
+// (its own text is transparent); null uses the field as a plain section background.
+export function createHero({ canvas, textEl = null }) {
   // preserveDrawingBuffer in dev only, so frames can be read back for measuring.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: import.meta.env.DEV });
   const dpr = Math.min(window.devicePixelRatio, 2);
@@ -260,6 +266,7 @@ export function createHero({ canvas, text = null, font = '700 100px "Inter Tight
     uSigma: { value: 0.012 },   // painted line width (set in resize)
     uCutRadius: { value: 0.016 }, // letter cut half-width (set in resize)
     uCutDecay: { value: 0.99 },   // set every frame from elapsed time
+    uShift: { value: 0 },         // set every frame from the canvas's position on the page
   };
   const trailScene = new THREE.Scene();
   trailScene.add(new THREE.Mesh(quad, new THREE.ShaderMaterial({
@@ -292,33 +299,30 @@ export function createHero({ canvas, text = null, font = '700 100px "Inter Tight
     depthTest: false, depthWrite: false,
   })));
 
-  let textBottom = 0; // baseline of the wordmark, in CSS px from the top of the canvas
   function drawText() {
     const w = canvas.width;
     const h = canvas.height;
     textCanvas.width = w;
     textCanvas.height = h;
     ctx.clearRect(0, 0, w, h);
-    if (!text) { textTexture.needsUpdate = true; return; }
+    if (!textEl) { textTexture.needsUpdate = true; return; }
+    // Same size and place as the (invisible) DOM text. The hero canvas is fixed
+    // at the top, and the shader scrolls the wordmark, so this is the layout at scroll 0.
+    const k = w / Math.max(1, canvas.clientWidth);
+    const cs = getComputedStyle(textEl);
+    const r = textEl.getBoundingClientRect();
+    const size = parseFloat(cs.fontSize) * k;
+    ctx.font = `${cs.fontWeight} ${size}px ${cs.fontFamily}`;
+    if ("letterSpacing" in ctx) ctx.letterSpacing = `${parseFloat(cs.letterSpacing || 0) * k || 0}px`;
     ctx.fillStyle = "#fff";
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    const [weight, , ...family] = font.split(" ");
-    let size = 100;
-    const setFont = () => {
-      ctx.font = `${weight} ${size}px ${family.join(" ")}`;
-      if ("letterSpacing" in ctx) ctx.letterSpacing = `${-size * 0.025}px`;
-    };
-    setFont();
-    // Fit and centre on the ink itself, not the advance width: the first and
-    // last letters have different side bearings, which would push it off centre.
-    const ink = (m) => m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-    size *= (w * 0.96) / ink(ctx.measureText(text));
-    setFont();
+    const text = textEl.textContent.trim();
     const m = ctx.measureText(text);
-    const cap = m.actualBoundingBoxAscent;
-    ctx.fillText(text, w / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, h / 2 + cap / 2);
-    textBottom = ((h / 2 + cap / 2) / h) * canvas.clientHeight;
+    // Centre on the ink itself, not the advance width (side bearings differ).
+    const cx = (r.left + r.width / 2) * k + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2;
+    const cy = (r.top + window.scrollY + r.height / 2) * k;
+    ctx.fillText(text, cx, cy + m.actualBoundingBoxAscent / 2);
     textTexture.needsUpdate = true;
   }
 
@@ -353,6 +357,7 @@ export function createHero({ canvas, text = null, font = '700 100px "Inter Tight
 
   let visible = true;
   let lastTime = 0;
+  let lastDocTop = null;
   // Measured on the reference: the stroke's spread grows by ~2000 px^2 per
   // second, and it is gone after ~2.3s.
   const SPREAD = 2000; // px^2 per second
@@ -371,8 +376,9 @@ export function createHero({ canvas, text = null, font = '700 100px "Inter Tight
       return { w, h, data: out };
     },
     uniforms,
-    get textBottom() { return textBottom; },
     resize,
+    // While hidden the trail is kept; the first frame back applies the whole
+    // distance scrolled meanwhile, which moves old marks out of view.
     setVisible(v) { visible = v; },
     render(time) {
       if (!visible) return;
@@ -387,8 +393,16 @@ export function createHero({ canvas, text = null, font = '700 100px "Inter Tight
       const varTex = (SPREAD * dt) / 4;
       trailUniforms.uBlur.value = Math.min(Math.sqrt((2 * varTex) / 0.75), 8);
 
+      // How far the page moved under the canvas since last frame: 0 while the
+      // canvas scrolls with the page, the scroll distance while it's fixed or sticky.
+      const r = canvas.getBoundingClientRect();
+      const docTop = r.top + window.scrollY;
+      const shift = lastDocTop === null ? 0 : (docTop - lastDocTop) / Math.max(1, r.height);
+      lastDocTop = docTop;
+      trailUniforms.uShift.value = shift;
+      mouse.py += shift; // the last painted point moved with the page too
+
       if (client.has) {
-        const r = canvas.getBoundingClientRect();
         const x = (client.x - r.left) / r.width;
         const y = 1 - (client.y - r.top) / r.height;
         if (!mouse.has) { mouse.px = x; mouse.py = y; mouse.has = true; }

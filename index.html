@@ -6,7 +6,7 @@
     <title>HYVPR — Video editing & motion design by Aashif</title>
     <meta
       name="description"
-      content="HYVPR is Aashif, a video editor and motion designer in Amravati, India. Clean cuts, elegant motion and beautiful visuals that help experts extend their reach."
+      content="HYVPR is Aashif, a video editor and motion designer. Clean cuts, elegant motion and beautiful visuals that help experts extend their reach beyond horizons."
     />
     <meta name="theme-color" content="#000000" />
     <link
@@ -19,6 +19,13 @@
       href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      // The intro plays once per visit (and never with reduced motion): hide it before first paint.
+      try {
+        if (sessionStorage.getItem("hyvpr-intro") || matchMedia("(prefers-reduced-motion: reduce)").matches)
+          document.documentElement.classList.add("no-intro");
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -35,11 +42,14 @@
       </filter>
     </svg>
 
-    <div class="loader" aria-hidden="true"><span class="loader__dot"></span></div>
+    <div class="loader" aria-hidden="true">
+      <span class="loader__mask"><span class="loader__word">HYVPR</span></span>
+      <span class="loader__pct label">0%</span>
+    </div>
     <canvas class="hero-gl" aria-hidden="true"></canvas>
     <div class="grain" aria-hidden="true"></div>
 
-    <header class="header grid label" id="header"></header>
+    <header class="header" id="header"></header>
     <main id="app"></main>
 
     <script type="module" src="/src/main.js"></script>

@@ -2,269 +2,395 @@ import "./style.css";
 import "lenis/dist/lenis.css";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { SplitText } from "gsap/SplitText";
 import Lenis from "lenis";
 import { site } from "./config.js";
 import { createHero } from "./gl/hero.js";
 import { createSmear } from "./gl/smear.js";
-import { videoHTML, initVideos } from "./video.js";
+import { videoHTML, initVideos, parseYouTube, ytThumb, esc } from "./video.js";
+import { icon } from "./icons.js";
 
-gsap.registerPlugin(ScrollTrigger, SplitText);
+gsap.registerPlugin(ScrollTrigger);
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-const pad = (n) => String(n).padStart(2, "0");
-const lines = (arr) => arr.map((t) => `<span class="line"><span>${t}</span></span>`).join("");
+const EASE_OUT = "power3.out";
 
 document.title = site.title;
 
 /* ═══════════════════════════════════════════════════════════════
    Markup, generated from config.js
    ═══════════════════════════════════════════════════════════════ */
-const clock = `<span data-clock>--:--:--</span>`;
-const place = `${site.location} — ${site.timeZoneLabel}`;
 
-// Section numbers follow the sections that are actually on the page.
-const order = ["top", "showreel", "case-study", "work", ...(site.showSpecWork ? ["spec"] : []), "about", "services", "contact"];
-const num = (id) => `/${pad(order.indexOf(id) + 1)}`;
+// Big section heading: the inner span rises through a mask when the section arrives.
+const heading = (text, tag = "h2", cls = "") =>
+  `<${tag} class="h-display rough ${cls}"><span class="mask"><span class="mask__in">${esc(text)}</span></span></${tag}>`;
 
-document.getElementById("header").innerHTML = `
-  <a class="header__mark" href="#top" data-scroll>${site.monogram}</a>
-  <p class="header__name">${lines(site.nameLines)}</p>
-  <div class="header__tag">
-    <p>${lines(site.taglineLines)}</p>
-    <p>${lines([site.location, `${site.timeZoneLabel} — ${clock}`])}</p>
-  </div>
-  <a class="header__cta tape" href="#contact" data-scroll>${lines([site.cta])}</a>
-`;
-
-// One full-screen panel per work item: title, client, type of edit, tools.
-const caseHTML = (list, tag, note) => (p, i) => {
-  const yt = p.video.youtube;
-  const still = yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : p.video.poster;
-  return `
-  <article class="case">
-    <div class="case__media"><div style="background-image:url('${still}')"></div></div>
-    <div class="case__head grid label">
-      <span>${tag} ${pad(i + 1)}/${pad(list.length)}</span>
-      ${note ? `<span class="case__note">${note}</span>` : ""}
-    </div>
-    <h3 class="case__title display rough" data-fit data-fit-max="21.5">${p.short}</h3>
-    <div class="case__frame">${videoHTML(p.video, { label: `Play: ${p.short}` })}</div>
-    <div class="case__info grid label">
-      <p class="case__sub">${p.title}</p>
-      <dl>
-        <div><dt>Client</dt><dd>${p.client}</dd></div>
-        <div><dt>Type of edit</dt><dd>${p.type}</dd></div>
-        <div><dt>Tools</dt><dd>${p.tools}</dd></div>
-      </dl>
-      ${yt ? `<a class="tape" href="https://www.youtube.com/watch?v=${yt}&t=${p.video.start || 0}s" target="_blank" rel="noopener">Watch on YouTube</a>` : `<span>Click to play with sound</span>`}
-    </div>
-  </article>`;
+const toolsLine = (tools) => tools.map(esc).join(" · ");
+const articles = site.articles.filter((a) => a.published);
+const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const fmtDate = (d) => dateFmt.format(new Date(d + "T00:00:00Z"));
+const readTime = (a) => {
+  const words = a.body.map((b) => (typeof b === "string" ? b : b.list ? b.list.join(" ") : b.h || "")).join(" ").split(/\s+/).length;
+  return `${Math.max(1, Math.round(words / 220))} min read`;
 };
 
-const cs = site.caseStudy;
-const statHTML = (r) => `
-  <li class="stat">
-    ${r.text
-      ? `<span class="stat__num stat__num--text" aria-hidden="true"><span>${r.text}</span></span>`
-      : `<span class="stat__num" data-value="${r.value}" data-prefix="${r.prefix || ""}" data-suffix="${r.suffix || ""}">${r.prefix || ""}${r.value}${r.suffix || ""}</span>`}
-    <span class="stat__label small">${r.label}</span>
+// Header
+document.getElementById("header").innerHTML = `
+  <a class="header__mark" href="#top" data-scroll aria-label="${esc(site.wordmark)}, back to top">${esc(site.monogram)}</a>
+  <nav class="header__nav" aria-label="Main">
+    <ul>${site.nav.map(([t, h]) => `<li><a class="u" href="${h}" data-scroll>${esc(t)}</a></li>`).join("")}</ul>
+  </nav>
+  <div class="header__end">
+    <a class="btn-pill header__cta" href="#contact" data-scroll>${esc(site.cta)}</a>
+    <button class="header__menu" type="button" aria-expanded="false" aria-controls="menu">
+      <span class="header__menu-lines" aria-hidden="true"></span><span class="header__menu-text">Menu</span>
+    </button>
+  </div>
+`;
+
+// Full-screen menu (phones)
+const menu = document.createElement("div");
+menu.className = "menu";
+menu.id = "menu";
+menu.setAttribute("aria-label", "Menu");
+menu.inert = true;
+menu.innerHTML = `
+  <nav aria-label="Menu"><ul>${site.nav.map(([t, h]) => `<li><a href="${h}" data-scroll>${esc(t)}</a></li>`).join("")}</ul></nav>
+  <a class="menu__mail label" href="mailto:${esc(site.email)}">${esc(site.email)}</a>
+`;
+document.body.appendChild(menu);
+
+// Work: one full section per client
+const tabParts = (title) => {
+  const [a, b] = title.split(" — ");
+  return b ? `<span class="tab__kicker">${esc(a)}</span><span>${esc(b)}</span>` : `<span>${esc(a)}</span>`;
+};
+const tabMedia = (t) => (t.youtube ? { youtube: t.youtube } : { src: t.video, poster: t.thumb });
+const tabThumb = (t) => t.thumb || (t.youtube ? ytThumb(parseYouTube(t.youtube).id, "mqdefault") : "");
+
+const clientHTML = (c, ci) => {
+  const id = `c${ci}`;
+  const tabs = c.tabs.slice(0, 5);
+  return `
+  <section class="client" ${ci === 0 ? 'id="work"' : ""} data-reveal aria-labelledby="${id}-name">
+    <div class="client__head">
+      <h2 class="h-display rough client__name" id="${id}-name"><span class="mask"><span class="mask__in">${esc(c.name)}</span></span></h2>
+      <div class="client__about" data-r>
+        <p class="client__line">${esc(c.line)}</p>
+        <p class="client__tools label"><span class="dim">Tools</span> ${toolsLine(c.tools)}</p>
+      </div>
+    </div>
+    <div class="client__stage" data-rm>
+      ${tabs.map((t, i) => `
+      <div class="client__panel${i === 0 ? " is-active" : ""}" role="tabpanel" id="${id}-p${i}" aria-labelledby="${id}-t${i}" ${i ? "inert" : ""}>
+        ${videoHTML(tabMedia(t), { label: `Play: ${t.title}` })}
+      </div>`).join("")}
+    </div>
+    ${tabs.length > 1 ? `
+    <div class="client__tabs" role="tablist" aria-label="${esc(c.name)} videos" data-r>
+      ${tabs.map((t, i) => `
+      <button class="tab" type="button" role="tab" id="${id}-t${i}" aria-controls="${id}-p${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">
+        <span class="tab__thumb"><img src="${esc(tabThumb(t))}" alt="" loading="lazy" decoding="async" /></span>
+        <span class="tab__title">${tabParts(t.title)}</span>
+      </button>`).join("")}
+    </div>` : ""}
+  </section>`;
+};
+
+// Insights
+const coverHTML = (a, i) => `
+  <span class="ins__layer${i === 0 ? " is-on" : ""}" data-slug="${esc(a.slug)}">
+    ${a.cover
+      ? `<img src="${esc(a.cover)}" alt="" loading="lazy" decoding="async" />`
+      : `<span class="ins__type"><span>${esc(a.title)}</span></span>`}
+  </span>`;
+const rowHTML = (a) => `
+  <li>
+    <a class="ins__row" href="#/insights/${esc(a.slug)}" data-slug="${esc(a.slug)}">
+      <span class="ins__fill" aria-hidden="true"></span>
+      <time class="ins__date label" datetime="${esc(a.date)}">${fmtDate(a.date)}</time>
+      <span class="ins__main">
+        <h3 class="ins__title">${esc(a.title)}</h3>
+        <span class="ins__sum">${esc(a.summary)}</span>
+      </span>
+      <span class="ins__meta label"><span>${esc(a.tag)}</span><span>${readTime(a)} ${icon("arrow")}</span></span>
+    </a>
+  </li>`;
+
+// Contact rows
+const row = ({ href, name, value = "", ic, ext = false }) => `
+  <li>
+    <a class="link-row" href="${esc(href)}" ${ext ? 'target="_blank" rel="noopener"' : ""}>
+      <span class="link-row__fill" aria-hidden="true"></span>
+      <span class="link-row__icon" aria-hidden="true">${icon(ic)}</span>
+      <span class="link-row__name">${esc(name)}</span>
+      <span class="link-row__value">${esc(value)}</span>
+      <span class="link-row__go" aria-hidden="true">${icon("arrow")}</span>
+    </a>
   </li>`;
 
 document.getElementById("app").innerHTML = `
   <section class="hero" id="top">
-    <h1 class="hero__sr">${site.wordmark} — ${site.heroSub}</h1>
-    <p class="hero__sub small" aria-hidden="true">${lines([site.heroSub])}</p>
-    <div class="hero__foot grid label">
-      <span>(Scroll)</span>
-      <span>${num("top")}</span>
+    <div class="hero__inner">
+      <h1 class="hero__name">${esc(site.wordmark)}</h1>
+      <p class="hero__tag">${esc(site.tagline)}</p>
     </div>
+    <span class="hero__scroll label" aria-hidden="true">(Scroll)</span>
   </section>
 
-  <section class="reel" id="showreel">
-    <div class="reel__top grid label"><span>${num("showreel")}</span><span>${site.nameLines[0]}</span><span>${place}</span></div>
-    <div class="grid"><p class="reel__statement large" data-lines>${site.tagline}</p></div>
-    <div class="reel__row grid">
-      <div class="reel__meta label"><h2>${site.showreel.label}</h2><p>${site.showreel.note}</p></div>
-      <div class="reel__frame" data-follow>
-        ${videoHTML(site.showreel.video, { label: "Play the showreel", sound: true })}
-        <span class="reel__cta label" aria-hidden="true"><span class="reel__cta-track">${`<span>${site.showreel.hint} — Full screen — </span>`.repeat(4)}</span></span>
-      </div>
-    </div>
-  </section>
-
-  <section class="study" id="case-study">
-    <div class="study__top grid label"><span>${num("case-study")}</span><span>${cs.label}</span><span>${cs.client}</span></div>
-    <h2 class="study__client display rough" data-fit>${cs.client}</h2>
-    <div class="grid"><p class="study__headline large" data-lines>${cs.headline}</p></div>
-    <div class="study__block grid">
-      <span class="label">Client</span>
-      <p class="body" data-lines>${cs.client}. ${cs.clientLine}</p>
-    </div>
-    ${cs.blocks.map((b) => `
-    <div class="study__block grid">
-      <h3 class="label">${b.label}</h3>
-      <p class="medium" data-lines>${b.text}</p>
-    </div>`).join("")}
-    <div class="study__sample grid">
-      <p class="label">${cs.sample.label}</p>
-      <div class="study__frame">${videoHTML(cs.sample.video, { label: cs.sample.label })}</div>
-    </div>
-    <div class="study__results">
-      <div class="grid label"><h3>${cs.resultsLabel}</h3><span>${cs.client}</span></div>
-      <ul class="stats grid">${cs.results.map(statHTML).join("")}</ul>
-      <div class="study__dim" aria-hidden="true"></div>
-    </div>
-  </section>
-
-  <section class="cases" id="work">
-    <h2 class="hero__sr">${site.workLabel}</h2>
-    ${site.work.map(caseHTML(site.work, site.workLabel)).join("")}
-  </section>
-
-  ${site.showSpecWork ? `
-  <section class="cases cases--spec" id="spec">
-    <div class="spec__intro">
-      <div class="grid label"><span>${num("spec")}</span><h2>${site.specLabel}</h2><span>${site.specNote}</span></div>
-      <div class="grid"><p class="large" data-lines>${site.specIntro}</p></div>
-    </div>
-    ${site.specWork.map(caseHTML(site.specWork, site.specLabel, site.specNote)).join("")}
+  ${site.showreel ? `
+  <section class="reel" id="showreel" data-reveal>
+    ${heading(site.showreel.title || "Showreel")}
+    <div class="reel__frame" data-rm>${videoHTML(site.showreel.video, { label: "Play the showreel" })}</div>
   </section>` : ""}
 
-  <section class="about" id="about">
-    <div class="about__top grid label"><span>${num("about")}</span><h2>${site.aboutLabel}</h2><span>${site.nameLines[0]}</span></div>
-    <div class="about__body grid">
-      <div>${site.aboutBody.map((t, i, a) => `<p class="${i === a.length - 1 ? "large" : "medium"}" data-lines>${t}</p>`).join("")}</div>
+  ${site.clients.map(clientHTML).join("")}
+
+  ${articles.length ? `
+  <section class="ins" id="insights" data-reveal>
+    ${heading("Insights")}
+    <div class="ins__grid">
+      <div class="ins__cover" data-rm aria-hidden="true"><div class="ins__frame">${articles.map(coverHTML).join("")}</div></div>
+      <ol class="ins__list" data-r>${articles.map(rowHTML).join("")}</ol>
     </div>
-    <div class="me">
-      <div class="me__sticky">
-        <canvas class="me__gl" aria-hidden="true"></canvas>
-        <div class="me__top grid label"><span>${site.nameLines[0]}</span><span>${site.nameLines[1]}</span><span>${site.wordmark}</span></div>
-        <div class="me__statement grid"><p class="medium" data-lines>${site.meStatement}</p></div>
-        <div class="me__foot grid label"><span>${place} — ${clock}</span><span>${site.email}</span></div>
-      </div>
+  </section>` : ""}
+
+  <section class="about" id="about" data-reveal>
+    ${heading("About")}
+    <div class="about__body" data-r>
+      ${site.aboutBody.map((t, i, a) => `<p class="${i === a.length - 1 ? "about__close" : ""}">${esc(t)}</p>`).join("")}
+      <p class="about__tools label"><span class="dim">Tools</span> ${toolsLine(site.tools)}</p>
     </div>
   </section>
+  <div class="me" data-reveal>
+    <canvas class="me__gl" aria-hidden="true"></canvas>
+    <p class="me__statement" data-r>${esc(site.meStatement)}</p>
+  </div>
 
-  <section class="services" id="services">
+  <section class="services" id="services" data-reveal>
     <div class="services__bg" aria-hidden="true"><canvas class="services__gl"></canvas></div>
-    <div class="services__top grid label">
-      <h2>Services</h2><span>${site.servicesIntro}</span><span>${num("services")}</span>
-    </div>
-    <ul class="services__list">
-      ${site.services.map((s) => `<li><span class="display rough">${s}</span></li>`).join("")}
+    ${heading("Services")}
+    <ul class="services__list" data-r>
+      ${site.services.map((s) => `<li class="rough">${esc(s)}</li>`).join("")}
     </ul>
   </section>
 
-  <section class="contact" id="contact">
-    <div class="contact__top grid label"><h2>Contact</h2><span>${place} — ${clock}</span><span>${num("contact")}</span></div>
-    <div class="contact__ask grid"><p class="large" data-lines>${site.contactAsk.join("<br />")}</p></div>
-    <div class="contact__mail grid large"><span>E:</span><a href="mailto:${site.email}">${site.email}</a></div>
-    <div class="contact__discord grid">
-      <span class="label">Discord</span>
-      <p class="medium"><span>${site.discord}</span> <button class="copy label" type="button" data-copy="${site.discord}">Copy</button></p>
-    </div>
-    <nav class="contact__links grid label" aria-label="Footer">
-      <a href="#top" data-scroll>${site.monogram}</a>
-      <ul>
-        <li><a class="tape" href="#top" data-scroll>Intro</a></li>
-        <li><a class="tape" href="#showreel" data-scroll>Showreel</a></li>
-        <li><a class="tape" href="#case-study" data-scroll>Case study</a></li>
-        <li><a class="tape" href="#work" data-scroll>Work</a></li>
-        <li><a class="tape" href="#about" data-scroll>About</a></li>
-        <li><a class="tape" href="#services" data-scroll>Services</a></li>
-      </ul>
-      <ul>${site.socials.map(([n, handle, href]) => `<li><a class="tape" href="${href}" target="_blank" rel="noopener">${n} — ${handle}</a></li>`).join("")}</ul>
-    </nav>
-    <p class="footer__mark display" data-fit aria-hidden="true">${site.wordmark}</p>
-    <div class="footer__bottom grid label">
-      <span>${site.footer}</span>
-      <span>${place}</span>
-      <a class="tape" href="#top" data-scroll>Back to top</a>
+  <section class="contact" id="contact" data-reveal>
+    ${heading("Contact")}
+    <p class="contact__ask" data-r>${esc(site.contactAsk)}</p>
+    <ul class="links" data-r>
+      ${row({ href: `mailto:${site.email}`, name: "Email", value: site.email, ic: "mail" })}
+      ${row({ href: site.instagram, name: "Instagram", value: "@" + site.instagram.split("/").filter(Boolean).pop(), ic: "instagram", ext: true })}
+      ${row({ href: site.youtube, name: "YouTube", value: site.youtube.split("/").filter(Boolean).pop(), ic: "youtube", ext: true })}
+      ${row({ href: site.linkedin, name: "LinkedIn", ic: "linkedin", ext: true })}
+      <li>
+        <button class="link-row" type="button" data-copy="${esc(site.discord)}" aria-label="Copy Discord handle ${esc(site.discord)}">
+          <span class="link-row__fill" aria-hidden="true"></span>
+          <span class="link-row__icon" aria-hidden="true">${icon("discord")}</span>
+          <span class="link-row__name">Discord</span>
+          <span class="link-row__value">${esc(site.discord)}</span>
+          <span class="link-row__go link-row__copy label"><span data-copy-label>Copy</span><span class="ic-copy">${icon("copy")}</span><span class="ic-check">${icon("check")}</span></span>
+        </button>
+      </li>
+    </ul>
+    <p class="footer__mark display rough" data-fit aria-hidden="true">${esc(site.wordmark)}</p>
+    <div class="footer__bottom label">
+      <span>${esc(site.footer)}</span>
+      <a class="u" href="#top" data-scroll>Back to top</a>
     </div>
   </section>
 `;
 
 /* ═══════════════════════════════════════════════════════════════
-   Live local clock
-   ═══════════════════════════════════════════════════════════════ */
-const clockFormat = new Intl.DateTimeFormat("en-GB", { timeZone: site.timeZone, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-const clocks = document.querySelectorAll("[data-clock]");
-const tick = () => { const t = clockFormat.format(new Date()); clocks.forEach((c) => (c.textContent = t)); };
-tick();
-setInterval(tick, 1000);
-
-/* ═══════════════════════════════════════════════════════════════
    Smooth scroll: Lenis on GSAP's ticker so both share one clock
    ═══════════════════════════════════════════════════════════════ */
-// Measured on the reference: one wheel notch = 100px, ~75% there after 150ms,
-// settled by ~500ms. Re-measured with a 600px wheel: 58% after 118ms, 80% after
-// 218ms, 95% after 402ms, which is lerp 0.124.
 const lenis = new Lenis({ lerp: 0.125, wheelMultiplier: 1, smoothWheel: !reduceMotion });
-lenis.stop(); // locked during the intro
-if (import.meta.env.DEV) window.__lenis = lenis; // handy in the console: __lenis.scrollTo(2000, { immediate: true })
+if (import.meta.env.DEV) window.__lenis = lenis;
 lenis.on("scroll", ScrollTrigger.update);
 gsap.ticker.add((t) => lenis.raf(t * 1000));
 gsap.ticker.lagSmoothing(0);
 
-document.querySelectorAll("[data-scroll]").forEach((a) =>
-  a.addEventListener("click", (e) => {
-    const el = document.querySelector(a.getAttribute("href"));
-    if (!el) return;
-    e.preventDefault();
-    lenis.scrollTo(el, { duration: 1.8, easing: (x) => 1 - Math.pow(1 - x, 4) });
-  })
-);
-
-/* Fit a single-line display word to the full content width.
-   data-fit-max caps the size (in rem) so short words don't get enormous. */
-function fitText() {
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  document.querySelectorAll("[data-fit]").forEach((el) => {
-    el.style.fontSize = "";
-    const box = el.parentElement.matches("li") ? el.parentElement : el;
-    const bcs = getComputedStyle(box);
-    const avail = box.clientWidth - parseFloat(bcs.paddingLeft) - parseFloat(bcs.paddingRight);
-    const probe = document.createElement("span");
-    probe.textContent = el.textContent;
-    probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
-    el.appendChild(probe);
-    const ratio = avail / probe.getBoundingClientRect().width;
-    probe.remove();
-    const size = parseFloat(getComputedStyle(el).fontSize) * ratio * 0.985;
-    el.style.fontSize = Math.min(size, (parseFloat(el.dataset.fitMax) || Infinity) * rem) + "px";
-  });
-}
+const goTo = (hash) => {
+  const el = document.querySelector(hash);
+  if (el) lenis.scrollTo(el, { duration: reduceMotion ? 0 : 1.6, easing: (x) => 1 - Math.pow(1 - x, 4) });
+};
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-scroll]");
+  if (!a) return;
+  e.preventDefault();
+  if (menuOpen) setMenu(false);
+  goTo(a.getAttribute("href"));
+});
 
 /* ═══════════════════════════════════════════════════════════════
-   Video: in-view playback, full-screen player, YouTube on click
+   Header: hides on the way down, back as soon as you scroll up
    ═══════════════════════════════════════════════════════════════ */
-initVideos({ onOpen: () => lenis.stop(), onClose: () => lenis.start() });
+const header = document.getElementById("header");
+const menuBtn = header.querySelector(".header__menu");
+let lastY = 0;
+let menuOpen = false;
+lenis.on("scroll", ({ scroll }) => {
+  const dy = scroll - lastY;
+  lastY = scroll;
+  if (scroll < 24 || menuOpen) header.classList.remove("is-hidden");
+  else if (dy > 0 && scroll > header.offsetHeight) header.classList.add("is-hidden");
+  else if (dy < -1) header.classList.remove("is-hidden");
+});
 
-// Showreel: a small label follows the cursor over the frame, as on the reference.
-const follow = document.querySelector("[data-follow]");
-if (follow && finePointer) {
-  const cta = follow.querySelector(".reel__cta");
-  const x = gsap.quickTo(cta, "x", { duration: 0.5, ease: "power3.out" });
-  const y = gsap.quickTo(cta, "y", { duration: 0.5, ease: "power3.out" });
-  follow.addEventListener("pointermove", (e) => {
-    const r = follow.getBoundingClientRect();
-    x(e.clientX - r.left);
-    y(e.clientY - r.top);
-    // Not over the sound button: that has its own label.
-    follow.classList.toggle("is-hover", !e.target.closest(".vid__sound"));
-  });
-  follow.addEventListener("pointerleave", () => follow.classList.remove("is-hover"));
+function setMenu(open) {
+  menuOpen = open;
+  document.documentElement.classList.toggle("menu-open", open);
+  menu.classList.toggle("is-open", open);
+  menu.inert = !open;
+  menuBtn.setAttribute("aria-expanded", String(open));
+  menuBtn.querySelector(".header__menu-text").textContent = open ? "Close" : "Menu";
+  if (open) { lenis.stop(); header.classList.remove("is-hidden"); menu.querySelector("a").focus(); }
+  else lenis.start();
 }
+menuBtn.addEventListener("click", () => setMenu(!menuOpen));
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && menuOpen) { setMenu(false); menuBtn.focus(); } });
+window.matchMedia("(min-width: 901px)").addEventListener("change", (e) => { if (e.matches && menuOpen) setMenu(false); });
 
-// Discord handle: copy to clipboard.
+/* ═══════════════════════════════════════════════════════════════
+   Video + client tabs
+   ═══════════════════════════════════════════════════════════════ */
+const videos = initVideos({ onOpen: () => lenis.stop(), onClose: () => { if (!readerOpen && !menuOpen) lenis.start(); } });
+
+document.querySelectorAll(".client").forEach((sec) => {
+  const tabs = [...sec.querySelectorAll('[role="tab"]')];
+  const panels = [...sec.querySelectorAll('[role="tabpanel"]')];
+  const strip = sec.querySelector(".client__tabs");
+  let active = 0;
+  const select = (i, focus = false) => {
+    if (i === active) return;
+    const prev = panels[active];
+    prev.classList.remove("is-active");
+    prev.inert = true;
+    videos.resetEmbeds(prev);
+    tabs[active].setAttribute("aria-selected", "false");
+    tabs[active].tabIndex = -1;
+    active = i;
+    panels[i].classList.add("is-active");
+    panels[i].inert = false;
+    tabs[i].setAttribute("aria-selected", "true");
+    tabs[i].tabIndex = 0;
+    if (focus) tabs[i].focus({ preventScroll: true });
+    // Keep the chosen tab in view in the swipeable row (phones), without moving the page.
+    if (strip && strip.scrollWidth > strip.clientWidth) {
+      const t = tabs[i];
+      strip.scrollTo({ left: t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2, behavior: reduceMotion ? "auto" : "smooth" });
+    }
+    videos.sync();
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => select(i));
+    // Hover switches too, unless a YouTube video is playing here (don't cut it off).
+    if (finePointer) t.addEventListener("pointerenter", () => { if (!sec.querySelector(".yt.is-live")) select(i); });
+    t.addEventListener("keydown", (e) => {
+      const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (k) { e.preventDefault(); select((active + k + tabs.length) % tabs.length, true); }
+      if (e.key === "Home") { e.preventDefault(); select(0, true); }
+      if (e.key === "End") { e.preventDefault(); select(tabs.length - 1, true); }
+    });
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   Insights: row hover swaps the cover; rows open a reading overlay
+   ═══════════════════════════════════════════════════════════════ */
+const layers = [...document.querySelectorAll(".ins__layer")];
+const showCover = (slug) => {
+  const next = layers.find((l) => l.dataset.slug === slug);
+  const cur = layers.find((l) => l.classList.contains("is-on"));
+  if (!next || next === cur) return;
+  layers.forEach((l) => l.classList.remove("was-on"));
+  cur?.classList.replace("is-on", "was-on");
+  next.classList.add("is-on");
+};
+document.querySelectorAll(".ins__row").forEach((r) => {
+  r.addEventListener("pointerenter", () => showCover(r.dataset.slug));
+  r.addEventListener("focus", () => showCover(r.dataset.slug));
+});
+
+const reader = document.createElement("div");
+reader.className = "reader";
+reader.setAttribute("role", "dialog");
+reader.setAttribute("aria-modal", "true");
+reader.setAttribute("aria-labelledby", "reader-title");
+reader.dataset.lenisPrevent = "";
+reader.inert = true;
+document.body.appendChild(reader);
+let readerOpen = false;
+let readerFrom = null;
+let openedInPage = false;
+
+const blockHTML = (b) => {
+  if (typeof b === "string") return `<p>${esc(b)}</p>`;
+  if (b.h) return `<h2>${esc(b.h)}</h2>`;
+  if (b.list) return `<ul>${b.list.map((li) => `<li>${esc(li)}</li>`).join("")}</ul>`;
+  if (b.youtube) return `<figure>${videoHTML({ youtube: b.youtube }, { label: `Play: ${b.title || "video"}` })}${b.title ? `<figcaption class="label">${esc(b.title)}</figcaption>` : ""}</figure>`;
+  return "";
+};
+
+function openArticle(slug) {
+  const a = articles.find((x) => x.slug === slug);
+  if (!a) return false;
+  reader.innerHTML = `
+    <div class="reader__bar">
+      <span class="label">Insights</span>
+      <button class="btn-pill reader__close" type="button">Close</button>
+    </div>
+    <article class="reader__article">
+      <p class="reader__meta label"><time datetime="${esc(a.date)}">${fmtDate(a.date)}</time><span>${esc(a.tag)}</span><span>${readTime(a)}</span></p>
+      <h1 id="reader-title">${esc(a.title)}</h1>
+      ${a.body.map(blockHTML).join("")}
+    </article>`;
+  videos.bind(reader);
+  reader.querySelector(".reader__close").addEventListener("click", closeArticle);
+  reader.scrollTop = 0;
+  if (!readerOpen) readerFrom = document.activeElement;
+  readerOpen = true;
+  reader.inert = false;
+  reader.classList.add("is-open");
+  document.documentElement.classList.add("reader-open");
+  document.title = `${a.title} — ${site.wordmark}`;
+  lenis.stop();
+  reader.querySelector(".reader__close").focus({ preventScroll: true });
+  return true;
+}
+function hideArticle() {
+  if (!readerOpen) return;
+  readerOpen = false;
+  reader.classList.remove("is-open");
+  reader.inert = true;
+  videos.resetEmbeds(reader);
+  document.documentElement.classList.remove("reader-open");
+  document.title = site.title;
+  if (!menuOpen) lenis.start();
+  readerFrom?.focus?.({ preventScroll: true });
+}
+function closeArticle() {
+  // Opened from the list: go back to the page entry. Opened from a link: drop the hash.
+  if (openedInPage) history.back();
+  else { history.replaceState(null, "", location.pathname + location.search); hideArticle(); }
+}
+const route = () => {
+  const m = location.hash.match(/^#\/insights\/([\w-]+)$/);
+  if (m) openArticle(m[1]);
+  else hideArticle();
+};
+document.querySelectorAll(".ins__row").forEach((r) => r.addEventListener("click", () => (openedInPage = true)));
+window.addEventListener("hashchange", route);
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && readerOpen && document.querySelector(".player")?.hidden !== false) closeArticle(); });
+
+/* ═══════════════════════════════════════════════════════════════
+   Discord: copy to clipboard
+   ═══════════════════════════════════════════════════════════════ */
 document.querySelectorAll("[data-copy]").forEach((btn) =>
   btn.addEventListener("click", async () => {
     const text = btn.dataset.copy;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // Older browsers / non-secure pages: select-and-copy fallback.
       const t = Object.assign(document.createElement("textarea"), { value: text });
       t.style.cssText = "position:fixed;opacity:0";
       document.body.appendChild(t);
@@ -272,10 +398,29 @@ document.querySelectorAll("[data-copy]").forEach((btn) =>
       document.execCommand("copy");
       t.remove();
     }
-    btn.textContent = "Copied";
-    setTimeout(() => (btn.textContent = "Copy"), 1600);
+    const label = btn.querySelector("[data-copy-label]");
+    label.textContent = "Copied";
+    btn.classList.add("is-copied");
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { label.textContent = "Copy"; btn.classList.remove("is-copied"); }, 1800);
   })
 );
+
+/* Fit a single-line display word to the full content width (footer wordmark). */
+function fitText() {
+  document.querySelectorAll("[data-fit]").forEach((el) => {
+    el.style.fontSize = "";
+    const cs = getComputedStyle(el);
+    const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const probe = document.createElement("span");
+    probe.textContent = el.textContent;
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+    el.appendChild(probe);
+    const ratio = avail / probe.getBoundingClientRect().width;
+    probe.remove();
+    el.style.fontSize = parseFloat(cs.fontSize) * ratio * 0.985 + "px";
+  });
+}
 
 /* ═══════════════════════════════════════════════════════════════
    WebGL
@@ -284,31 +429,25 @@ await document.fonts.load('700 100px "Inter Tight"');
 await document.fonts.ready;
 fitText();
 
-const hero = createHero({
-  canvas: document.querySelector(".hero-gl"),
-  text: site.wordmark,
-  font: '700 100px "Inter Tight"',
-});
+const hero = createHero({ canvas: document.querySelector(".hero-gl"), textEl: document.querySelector(".hero__name") });
 if (import.meta.env.DEV) window.__hero = hero;
-// The small line sits just under the WebGL wordmark, wherever that ends up.
-const placeSub = () => document.documentElement.style.setProperty("--wm-bottom", hero.textBottom + "px");
-placeSub();
 // Same grain field + cursor effect behind the services list (no wordmark).
 const servicesField = createHero({ canvas: document.querySelector(".services__gl") });
 servicesField.uniforms.uField.value = 1;
 servicesField.uniforms.uReveal.value = 1;
 servicesField.setVisible(false);
-const smear = createSmear({ canvas: document.querySelector(".me__gl"), src: site.photo });
 
-const header = document.getElementById("header");
+const smear = createSmear({ canvas: document.querySelector(".me__gl"), photos: site.photos });
+if (import.meta.env.DEV) window.__smear = smear;
+let meProgress = 0.5;
+
 gsap.ticker.add((time) => {
-  // Header collapses to just the CTA once the hero has scrolled away.
-  header.classList.toggle("header--compact", lenis.scroll > window.innerHeight * 0.4);
+  const t = reduceMotion ? 0 : time;
   hero.uniforms.uScroll.value = lenis.scroll / window.innerHeight; // wordmark moves 1:1 with the page
-  hero.setVisible(lenis.scroll < window.innerHeight * 2.15); // the showreel section is solid black from there on
-  hero.render(reduceMotion ? 0 : time);
-  smear.render(reduceMotion ? 0 : time, lenis.velocity);
-  servicesField.render(reduceMotion ? 0 : time);
+  hero.setVisible(lenis.scroll < window.innerHeight * 1.2); // the next section is solid black by then
+  hero.render(t);
+  smear.render(t, reduceMotion ? 0 : lenis.velocity, meProgress);
+  servicesField.render(t);
 });
 
 ScrollTrigger.create({
@@ -318,11 +457,41 @@ ScrollTrigger.create({
   onToggle: (self) => servicesField.setVisible(self.isActive),
 });
 
+/* Photos: alternate on every return to the section and every ~6s while it's on
+   screen. The switch runs through the smear. */
+let swapTimer = null;
+let meSeen = false;
+let switching = false;
+function switchPhoto() {
+  if (switching) return;
+  const mix = smear.beginSwitch();
+  if (!mix) return;
+  switching = true;
+  const d = reduceMotion ? 0.6 : 1.6;
+  const tl = gsap.timeline({ onComplete: () => { smear.endSwitch(); switching = false; } });
+  tl.to(mix, { value: 1, duration: d, ease: "power2.inOut" }, 0);
+  if (!reduceMotion) tl.to(smear.state, { spike: 3.2, duration: d / 2, ease: "power2.in", yoyo: true, repeat: 1 }, 0);
+}
+const startTimer = () => { clearInterval(swapTimer); swapTimer = setInterval(switchPhoto, 6000); };
 ScrollTrigger.create({
   trigger: ".me",
   start: "top bottom",
   end: "bottom top",
-  onToggle: (self) => smear.setVisible(self.isActive),
+  onUpdate: (self) => (meProgress = self.progress),
+  onToggle: (self) => {
+    smear.setVisible(self.isActive);
+    if (!self.isActive) { clearInterval(swapTimer); return; }
+    if (!meSeen) {
+      meSeen = true;
+      if (reduceMotion) smear.uniforms.uReveal.value = 1;
+      else {
+        smear.state.spike = 4;
+        gsap.to(smear.uniforms.uReveal, { value: 1, duration: 1.8, ease: "power2.out" });
+        gsap.to(smear.state, { spike: 0, duration: 2.2, ease: "power3.out" });
+      }
+    } else switchPhoto(); // back in view: the other photo
+    startTimer();
+  },
 });
 
 let resizeTimer;
@@ -334,7 +503,6 @@ window.addEventListener("resize", () => {
     // canvases care about that, the type doesn't need refitting.
     if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; fitText(); }
     hero.resize();
-    placeSub();
     servicesField.resize();
     smear.resize();
     ScrollTrigger.refresh();
@@ -342,107 +510,58 @@ window.addEventListener("resize", () => {
 });
 
 /* ═══════════════════════════════════════════════════════════════
-   Intro: dot -> light field -> wordmark dissolves in -> header lines
+   Intro: once per visit. HYVPR rises through a mask while a counter runs,
+   the loader lifts away, the hero comes up underneath.
    ═══════════════════════════════════════════════════════════════ */
-window.scrollTo(0, 0);
-const intro = gsap.timeline({ onComplete: () => lenis.start() });
-intro
-  .fromTo(".loader__dot", { scale: 0 }, { scale: 1, duration: 0.5, ease: "back.out(3)" })
-  .to(".loader__dot", { scale: 0, duration: 0.35, ease: "power2.in" }, "+=0.35")
-  .to(".loader", { autoAlpha: 0, duration: 0.01 })
-  .to(hero.uniforms.uField, { value: 1, duration: 2.2, ease: "power2.out" })
-  .to(hero.uniforms.uReveal, { value: 1, duration: 1.8, ease: "power2.inOut" }, "-=1.7")
-  .from(".header .line > span, .hero__sub .line > span, .hero__foot", { yPercent: 110, opacity: 0, duration: 1.1, ease: "expo.out", stagger: 0.04 }, "-=1.2");
+const loader = document.querySelector(".loader");
+const seen = sessionStorage.getItem("hyvpr-intro");
+const heroIn = (tl, at) => {
+  tl.to(hero.uniforms.uField, { value: 1, duration: 2, ease: "power2.out" }, at)
+    .to(hero.uniforms.uReveal, { value: 1, duration: 1.6, ease: "power2.inOut" }, at + 0.1)
+    .from(".header > *, .hero__tag, .hero__scroll", { y: 24, opacity: 0, duration: 1, ease: EASE_OUT }, at + 0.35);
+};
+if (reduceMotion) {
+  loader?.remove();
+  hero.uniforms.uField.value = 1;
+  hero.uniforms.uReveal.value = 1;
+} else if (seen || !loader) {
+  loader?.remove();
+  heroIn(gsap.timeline(), 0);
+} else {
+  sessionStorage.setItem("hyvpr-intro", "1");
+  if (location.hash === "" || location.hash === "#top") window.scrollTo(0, 0);
+  lenis.stop();
+  const pct = loader.querySelector(".loader__pct");
+  const count = { v: 0 };
+  const tl = gsap.timeline({ onComplete: () => { loader.remove(); if (!readerOpen && !menuOpen) lenis.start(); } });
+  tl.to(".loader__word", { yPercent: 0, duration: 0.8, ease: "expo.out" }, 0.05)
+    .to(count, { v: 100, duration: 1.15, ease: "power2.inOut", onUpdate: () => (pct.textContent = `${Math.round(count.v)}%`) }, 0)
+    .to(".loader__word", { yPercent: -105, duration: 0.6, ease: "power3.in" }, 1.2)
+    .to(loader, { yPercent: -100, duration: 0.85, ease: "expo.inOut" }, 1.3);
+  heroIn(tl, 1.6);
+}
 
 /* ═══════════════════════════════════════════════════════════════
-   Scroll animations
+   Section reveals: heading rises through its mask, then the section's
+   text and media come up together. Once per section.
    ═══════════════════════════════════════════════════════════════ */
-
-// Text reveal, measured on the reference: the text is split into lines, each
-// line sits one line-height below its own clipping mask and rises into place.
-// The curve fits expo.out over 1s (51px -> 18 -> 6 -> 2.3 -> 0.4 at +0.15,
-// +0.32, +0.45, +0.65s), 0.1s between lines, starting when the block's top
-// reaches ~70% of the viewport height. It plays once.
 if (!reduceMotion) {
-  document.querySelectorAll("[data-lines]").forEach((el) => {
-    // Near the very bottom of the page 70% can't be reached, so trigger later.
-    const late = el.closest(".contact");
-    SplitText.create(el, {
-      type: "lines",
-      mask: "lines",
-      linesClass: "ln",
-      autoSplit: true,
-      onSplit: (self) =>
-        gsap.from(self.lines, {
-          yPercent: 120, // a little more than the line height: the mask has room for descenders
-          duration: 1,
-          ease: "expo.out",
-          stagger: 0.1,
-          scrollTrigger: { trigger: el, start: late ? "top 92%" : "top 72%", once: true },
-        }),
-    });
-  });
-}
-
-// Results: numbers count up when the block arrives.
-document.querySelectorAll(".stat__num").forEach((el) => {
-  const st = { trigger: ".stats", start: "top 75%", once: true };
-  if (el.dataset.value === undefined) {
-    if (!reduceMotion) gsap.from(el.firstElementChild, { yPercent: 110, duration: 1.4, ease: "expo.out", scrollTrigger: st });
-    return;
-  }
-  const end = Number(el.dataset.value);
-  const show = (v) => (el.textContent = `${el.dataset.prefix}${Math.round(v)}${el.dataset.suffix}`);
-  if (reduceMotion) return show(end);
-  const o = { v: 0 };
-  show(0);
-  gsap.to(o, { v: end, duration: 1.8, ease: "expo.out", onUpdate: () => show(o.v), scrollTrigger: st });
-});
-
-// Section transition, as on the reference: the last block of one section stays
-// put (CSS sticky) and dims while the first work panel slides up over it.
-gsap.to(".study__dim", {
-  opacity: 0.8,
-  ease: "none",
-  scrollTrigger: { trigger: "#work", start: "top bottom", end: "top top", scrub: true },
-});
-
-// Work panels: the backdrop moves slower than the page (parallax), the title
-// drifts in from the right, and the player rises into place.
-gsap.utils.toArray(".case").forEach((c) => {
-  gsap.fromTo(c.querySelector(".case__media"), { yPercent: -10 }, {
-    yPercent: 10,
-    ease: "none",
-    scrollTrigger: { trigger: c, start: "top bottom", end: "bottom top", scrub: true },
-  });
-  if (reduceMotion) return;
-  gsap.fromTo(c.querySelector(".case__title"), { xPercent: 8 }, {
-    xPercent: -8, // dead centre when the panel fills the screen
-    ease: "none",
-    scrollTrigger: { trigger: c, start: "top bottom", end: "bottom top", scrub: true },
-  });
-  gsap.from(c.querySelector(".case__frame"), {
-    yPercent: 30,
-    opacity: 0,
-    duration: 1,
-    ease: "expo.out",
-    scrollTrigger: { trigger: c, start: "top 55%" },
-  });
-});
-
-// Services: each giant word rises out of its mask as it arrives (same reveal as the text).
-if (!reduceMotion) {
-  gsap.utils.toArray(".services__list li").forEach((li) => {
-    gsap.from(li.firstElementChild, {
-      yPercent: 100,
-      duration: 1,
-      ease: "expo.out",
-      scrollTrigger: { trigger: li, start: "top 88%", once: true },
-    });
+  document.querySelectorAll("[data-reveal]").forEach((sec) => {
+    const head = sec.querySelectorAll(".mask__in");
+    const items = sec.querySelectorAll("[data-r]");
+    const media = sec.querySelectorAll("[data-rm]");
+    // Plays once. (Not once: true: a trigger that kills itself during a refresh,
+    // e.g. when the page loads scrolled down, breaks the triggers made after it.)
+    const tl = gsap.timeline({ scrollTrigger: { trigger: sec, start: "top 78%", toggleActions: "play none none none" } });
+    if (head.length) tl.fromTo(head, { y: 28, clipPath: "inset(100% 0% -20% 0%)" }, { y: 0, clipPath: "inset(-20% 0% -20% 0%)", duration: 0.95, ease: EASE_OUT }, 0);
+    if (items.length) tl.fromTo(items, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.9, ease: EASE_OUT, clearProps: "transform" }, 0.18);
+    if (media.length) tl.fromTo(media, { scale: 1.04, opacity: 0 }, { scale: 1, opacity: 1, duration: 1.3, ease: "power2.out", clearProps: "transform" }, 0.12);
   });
 
-  // Footer wordmark: arrives eaten away and fills in, as on the reference.
+  // Footer wordmark: arrives eaten away and fills in.
   const st = { trigger: ".footer__mark", start: "top bottom", end: "bottom bottom", scrub: true };
   gsap.fromTo("#rough-foot feDisplacementMap", { attr: { scale: 70 } }, { attr: { scale: 4 }, ease: "power2.out", scrollTrigger: st });
-  gsap.from(".footer__mark", { yPercent: 25, ease: "none", scrollTrigger: st });
 }
+
+// A shared article link (#/insights/slug) opens straight away.
+route();
