@@ -9,8 +9,13 @@
 // Software used on the edits (shown only in About).
 const TOOLS = ["Premiere Pro", "After Effects", "DaVinci Resolve", "Photoshop", "Illustrator", "Audition"];
 
-// One edit: its video and poster live in /public/videos/<category>/.
-const edit = (category, file, title) => ({ title, video: `/videos/${category}/${file}.mp4`, poster: `/videos/${category}/${file}.jpg` });
+// One edit: its video and poster live in /public/videos/<category>/, with a
+// small thumbnail (<file>-thumb.jpg) for the tab and a tiny still
+// (<file>-blur.jpg) used as the blurred background on phones.
+const edit = (category, file, title) => {
+  const base = `/videos/${category}/${file}`;
+  return { title, video: `${base}.mp4`, poster: `${base}.jpg`, thumb: `${base}-thumb.jpg`, blur: `${base}-blur.jpg` };
+};
 
 export const site = {
   title: "HYVPR — Video editing & motion design by Aashif",

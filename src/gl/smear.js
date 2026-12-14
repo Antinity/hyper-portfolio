@@ -60,8 +60,8 @@ float pick(sampler2D img, vec4 rect, vec2 p) { return luma(texture2D(img, uvOf(r
 // Long-exposure trail along x: the ghost fades along its tail.
 float trail(sampler2D img, vec4 rect, vec2 p, float len, float dir) {
   float acc = 0.0, ws = 0.0;
-  for (int i = 0; i < 28; i++) {
-    float k = float(i) / 27.0;
+  for (int i = 0; i < TAPS; i++) {
+    float k = float(i) / float(TAPS - 1);
     float w = exp(-k * 2.4);
     acc += pick(img, rect, p + vec2(dir * (k - 0.1) * len, 0.0)) * w;
     ws += w;
@@ -72,8 +72,8 @@ float trail(sampler2D img, vec4 rect, vec2 p, float len, float dir) {
 // The background copy: a heavier, cheaper smear (16 taps).
 float trailBg(sampler2D img, vec4 rect, vec2 p, float len, float dir) {
   float acc = 0.0, ws = 0.0;
-  for (int i = 0; i < 16; i++) {
-    float k = float(i) / 15.0;
+  for (int i = 0; i < BG_TAPS; i++) {
+    float k = float(i) / float(BG_TAPS - 1);
     float w = exp(-k * 1.6);
     acc += pick(img, rect, p + vec2(dir * (k - 0.3) * len, 0.0)) * w;
     ws += w;
@@ -158,9 +158,11 @@ void main() {
 }
 `;
 
-export function createSmear({ canvas, photos }) {
+// lite (phones): fewer samples per pixel and a lower resolution; the smear and
+// grain hide both.
+export function createSmear({ canvas, photos, lite = false }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: import.meta.env.DEV });
-  const dpr = Math.min(window.devicePixelRatio, 1.5); // 28 taps a pixel: keep the pixel count sane
+  const dpr = Math.min(window.devicePixelRatio, lite ? 0.75 : 1.5); // many taps a pixel: keep the pixel count sane
   renderer.setPixelRatio(dpr);
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -235,7 +237,7 @@ export function createSmear({ canvas, photos }) {
       varying vec2 vUv;
       void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
     `,
-    fragmentShader: fragment,
+    fragmentShader: `#define TAPS ${lite ? 12 : 28}\n#define BG_TAPS ${lite ? 8 : 16}\n` + fragment,
   })));
 
   // The framed photo: tall enough to show your head and shoulders (62% of the

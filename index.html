@@ -33,6 +33,11 @@
           document.documentElement.classList.add("no-intro");
       } catch (e) {}
     </script>
+    <script>
+      // Phones and touch screens get a lighter page (see "lite" in style.css and shared.js).
+      if (matchMedia("(hover: none), (pointer: coarse), (max-width: 760px)").matches)
+        document.documentElement.classList.add("lite");
+    </script>
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">

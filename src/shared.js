@@ -14,6 +14,8 @@ gsap.registerPlugin(ScrollTrigger);
 
 export const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+// Phones and touch screens: lighter rendering (set in the page's <head>).
+export const lite = document.documentElement.classList.contains("lite");
 export const isHome = location.pathname === "/" || location.pathname === "/index.html";
 
 // Big section heading: the inner span rises through a mask when its section arrives.
@@ -176,7 +178,10 @@ export function stackPanels() {
     if (!next || p.nextElementSibling !== next) return;
     const st = { trigger: next, start: "top bottom", end: "top top", scrub: true };
     gsap.to(p.querySelector(":scope > .panel__veil"), { opacity: 1, ease: "none", scrollTrigger: st });
-    gsap.fromTo(p, { y: 0, scale: 1 }, { y: () => -0.38 * innerHeight, scale: 0.97, ease: "none", scrollTrigger: { ...st, invalidateOnRefresh: true } });
+    // On phones only the drift (a cheap move of an already-drawn layer); scaling
+    // would redraw the whole section every frame.
+    const to = lite ? { y: () => -0.25 * innerHeight } : { y: () => -0.38 * innerHeight, scale: 0.97 };
+    gsap.fromTo(p, { y: 0, scale: 1 }, { ...to, ease: "none", scrollTrigger: { ...st, invalidateOnRefresh: true } });
   });
 }
 

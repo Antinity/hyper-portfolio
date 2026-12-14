@@ -234,10 +234,11 @@ function makeRamp() {
 
 // textEl: the element whose text, size and position the wordmark copies
 // (its own text is transparent); null uses the field as a plain section background.
-export function createHero({ canvas, textEl = null }) {
+// maxDpr: pixel density cap (phones render at 1x: the grain hides the difference).
+export function createHero({ canvas, textEl = null, maxDpr = 2 }) {
   // preserveDrawingBuffer in dev only, so frames can be read back for measuring.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", preserveDrawingBuffer: import.meta.env.DEV });
-  const dpr = Math.min(window.devicePixelRatio, 2);
+  const dpr = Math.min(window.devicePixelRatio, maxDpr);
   renderer.setPixelRatio(dpr);
   renderer.autoClear = false;
 

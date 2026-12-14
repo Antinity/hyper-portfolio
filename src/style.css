@@ -48,6 +48,11 @@ html.lenis, html.lenis body { height: auto; }
 html, body, * { scrollbar-width: none; }
 ::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
+/* Nothing on the site is meant to be selected or dragged (articles excepted, below). */
+html { -webkit-tap-highlight-color: transparent; }
+body { -webkit-user-select: none; user-select: none; }
+img, video, canvas, svg { -webkit-user-drag: none; -webkit-touch-callout: none; }
+.post__title, .post__body, .post__meta { -webkit-user-select: text; user-select: text; }
 body {
   background: var(--black);
   color: var(--white);
@@ -296,6 +301,10 @@ main { position: relative; z-index: 1; }
 }
 /* The selected edit, blurred into atmosphere; two layers cross-fade. */
 .cat__bg { position: absolute; inset: -12%; will-change: transform; }
+/* Phones: the stretched tiny still is the blur; a plain dark layer instead of a filter. */
+.lite .cat__bg { inset: 0; will-change: auto; }
+.lite .cat__layer { filter: none; transition-duration: 0.6s; }
+.lite .cat__bg::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); }
 .cat__layer {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
   filter: blur(clamp(36px, 3.4vw, 60px)) brightness(0.5) saturate(1.1);
@@ -351,13 +360,18 @@ main { position: relative; z-index: 1; }
 .cat__info--end { margin-left: auto; text-align: right; }
 
 @media (max-width: 760px) {
-  .cat__head { top: clamp(72px, 12vh, 110px); }
-  .cat__tabs-wrap { justify-content: flex-start; bottom: calc(clamp(18px, 2vw, 36px) + 2.2em); }
-  .cat__tabs { max-width: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter); padding-bottom: 6px; }
-  .cat__tabs::after { content: ""; flex: 0 0 1px; }
-  .tab { scroll-snap-align: start; }
-  .tab__btn { width: 46vw; }
-  .cat__infos { gap: 0.3em 1.4em; flex-wrap: wrap; }
+  /* Phones: the section flows (title, then the edits as a two-column grid of
+     large, still tap targets, then the info row) and grows if it needs to. */
+  .cat {
+    height: auto; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column;
+    padding: clamp(76px, 12vh, 110px) var(--gutter) clamp(20px, 4vh, 32px);
+  }
+  .cat__head, .cat__tabs-wrap, .cat__infos { position: relative !important; inset: auto; }
+  .cat__tabs-wrap { display: block; margin-top: auto; padding-top: var(--space-m); pointer-events: auto; }
+  .cat__tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; padding: 0; }
+  .tab__btn { width: 100%; }
+  .tab__title { opacity: 0.85; }
+  .cat__infos { margin-top: var(--space-m); gap: 0.3em 1.4em; flex-wrap: wrap; }
   .cat__info--end { display: none; }
 }
 @media (max-height: 640px) and (min-width: 761px) {
@@ -609,3 +623,31 @@ button.viewer__dot:hover { filter: brightness(1.15); transform: scale(1.12); }
   .grain { animation: none; }
   *, *::before, *::after { transition-duration: 0.01ms !important; }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   Phones and touch screens (class "lite", set in the page head):
+   drop what's expensive to draw on a phone, keep the look.
+   ═══════════════════════════════════════════════════════════════ */
+/* The grain overlay: a still, plain layer instead of a blended, animated one
+   (blending a full-screen layer makes the phone redraw the whole page). */
+.lite .grain { animation: none; mix-blend-mode: normal; opacity: 0.05; inset: 0; }
+/* The rough-edge SVG filter is redrawn on the CPU whenever the text moves. */
+.lite .rough, .lite .footer__mark { filter: none; }
+/* Sections: a soft dark top edge instead of a mask (masks are drawn offscreen). */
+.lite [data-panel] { -webkit-mask-image: none; mask-image: none; }
+.lite [data-panel]::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--feather); z-index: 1; pointer-events: none;
+  background: linear-gradient(#000, rgba(0, 0, 0, 0));
+}
+/* Above each section's background, below its text (which comes later at the same level). */
+.lite .about > :not(.panel__veil), .lite .contact > :not(.panel__veil) { position: relative; z-index: 1; }
+/* Services: a gradient stands in for the second WebGL field. */
+.lite .services__gl { display: none; }
+.lite .services__bg {
+  background:
+    radial-gradient(80% 50% at 85% 20%, rgba(58, 97, 104, 0.55), rgba(0, 0, 0, 0) 70%),
+    radial-gradient(70% 45% at 10% 85%, rgba(40, 78, 85, 0.45), rgba(0, 0, 0, 0) 70%),
+    #020707;
+}
+/* The window player: no backdrop blur on phones, just a darker dim. */
+.lite .viewer__backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(2, 6, 7, 0.86); }

@@ -1,7 +1,7 @@
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { site } from "./config.js";
-import { createShell, heading, fitText, revealSections, stackPanels, footerHTML, reduceMotion, finePointer } from "./shared.js";
+import { createShell, heading, fitText, revealSections, stackPanels, footerHTML, reduceMotion, finePointer, lite } from "./shared.js";
 import { createHero } from "./gl/hero.js";
 import { createSmear } from "./gl/smear.js";
 import { createViewer } from "./viewer.js";
@@ -28,8 +28,13 @@ const titleParts = (t) => {
 const catHTML = (c, ci, all) => `
   <section class="cat" data-panel ${ci === 0 ? 'id="work"' : ""} data-cat="${ci}" aria-labelledby="cat-${ci}">
     <div class="cat__bg" aria-hidden="true">
-      <video class="cat__layer is-on" src="${esc(c.edits[0].video)}" poster="${esc(c.edits[0].poster)}" muted loop playsinline preload="metadata"></video>
-      <video class="cat__layer" muted loop playsinline preload="none"></video>
+      ${lite
+        // Phones: a tiny still stretched over the section reads as a heavy blur
+        // at no cost (a live video under a CSS blur is what made phones lag).
+        ? `<img class="cat__layer is-on" src="${esc(c.edits[0].blur)}" alt="" decoding="async" />
+      <img class="cat__layer" alt="" decoding="async" />`
+        : `<video class="cat__layer is-on" src="${esc(c.edits[0].video)}" poster="${esc(c.edits[0].poster)}" muted loop playsinline preload="metadata"></video>
+      <video class="cat__layer" muted loop playsinline preload="none"></video>`}
     </div>
     <div class="cat__head">
       <h2 class="cat__name rough" id="cat-${ci}" data-fit data-fit-max="0.15" aria-label="${esc(c.title)}"><span class="cat__mask" aria-hidden="true">${chars(c.title)}</span></h2>
@@ -40,7 +45,7 @@ const catHTML = (c, ci, all) => `
         ${c.edits.map((e, i) => `
         <li class="tab">
           <button class="tab__btn${i === 0 ? " is-selected" : ""}" type="button" data-cat="${ci}" data-edit="${i}" aria-label="Watch: ${esc(e.title)}">
-            <span class="tab__thumb"><img src="${esc(e.poster)}" alt="" loading="lazy" decoding="async" /></span>
+            <span class="tab__thumb"><img src="${esc(e.thumb)}" alt="" loading="lazy" decoding="async" /></span>
             <span class="tab__title">${titleParts(e.title)}</span>
           </button>
         </li>`).join("")}
@@ -158,6 +163,18 @@ const cats = [...document.querySelectorAll(".cat")].map((sec) => {
     const e = site.categories[ci].edits[i];
     const back = layers[1 - state.front];
     const front = layers[state.front];
+    if (lite) {
+      back.src = e.blur;
+      const show = () => {
+        if (state.selected !== i) return;
+        back.classList.add("is-on");
+        front.classList.remove("is-on");
+        state.front = 1 - state.front;
+      };
+      if (back.complete && back.naturalWidth) show();
+      else back.addEventListener("load", show, { once: true });
+      return;
+    }
     back.src = e.video;
     back.poster = e.poster;
     back.currentTime = 0;
@@ -174,13 +191,14 @@ const cats = [...document.querySelectorAll(".cat")].map((sec) => {
   return state;
 });
 
-const playFront = (c) => { if (c.inView && !viewer.isOpen) c.layers[c.front].play().catch(() => {}); };
+const playFront = (c) => { if (!lite && c.inView && !viewer.isOpen) c.layers[c.front].play().catch(() => {}); };
+const pauseAll = (c) => { if (!lite) c.layers.forEach((v) => v.pause()); };
 const bgIO = new IntersectionObserver((entries) => {
   for (const e of entries) {
     const c = cats.find((x) => x.sec === e.target);
     c.inView = e.isIntersecting;
     if (c.inView) playFront(c);
-    else c.layers.forEach((v) => v.pause());
+    else pauseAll(c);
   }
 }, { threshold: 0.02 });
 cats.forEach((c) => bgIO.observe(c.sec));
@@ -188,7 +206,7 @@ cats.forEach((c) => bgIO.observe(c.sec));
 let viewerCat = null;
 const viewer = createViewer({
   reduceMotion,
-  onOpen: () => { lock(); cats.forEach((c) => c.layers.forEach((v) => v.pause())); },
+  onOpen: () => { lock(); cats.forEach(pauseAll); },
   onClose: () => { unlock(); cats.forEach(playFront); viewerCat = null; },
   onChange: (i) => viewerCat?.select(i), // arrows in the viewer move the section's selection too
 });
@@ -237,15 +255,18 @@ await document.fonts.load('700 100px "Inter Tight"');
 await document.fonts.ready;
 fitText();
 
-const hero = createHero({ canvas: document.querySelector(".hero-gl"), textEl: document.querySelector(".hero__name") });
+const hero = createHero({ canvas: document.querySelector(".hero-gl"), textEl: document.querySelector(".hero__name"), maxDpr: lite ? 1 : 2 });
 if (import.meta.env.DEV) window.__hero = hero;
 // Same grain field + cursor effect behind the services list (no wordmark).
-const servicesField = createHero({ canvas: document.querySelector(".services__gl") });
-servicesField.uniforms.uField.value = 1;
-servicesField.uniforms.uReveal.value = 1;
-servicesField.setVisible(false);
+// On phones a CSS gradient stands in for it (one WebGL scene less).
+const servicesField = lite ? null : createHero({ canvas: document.querySelector(".services__gl") });
+if (servicesField) {
+  servicesField.uniforms.uField.value = 1;
+  servicesField.uniforms.uReveal.value = 1;
+  servicesField.setVisible(false);
+}
 
-const smear = createSmear({ canvas: document.querySelector(".me__gl"), photos: site.photos });
+const smear = createSmear({ canvas: document.querySelector(".me__gl"), photos: site.photos, lite });
 if (import.meta.env.DEV) window.__smear = smear;
 let meProgress = 0.5;
 
@@ -275,14 +296,14 @@ gsap.ticker.add((time) => {
   hero.render(t);
   smear.render(t, reduceMotion ? 0 : lenis.velocity, meProgress);
   if (smear.state.hovering || labelOn) placeLabel(smear.state.hovering);
-  servicesField.render(t);
+  servicesField?.render(t);
 });
 
 ScrollTrigger.create({
   trigger: ".services",
   start: "top bottom",
   end: "bottom top",
-  onToggle: (self) => servicesField.setVisible(self.isActive),
+  onToggle: (self) => servicesField?.setVisible(self.isActive),
 });
 
 /* Photos: alternate on every return to the section and every ~6s while it's on
@@ -331,7 +352,7 @@ window.addEventListener("resize", () => {
     // canvases care about that, the type doesn't need refitting.
     if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; fitText(); }
     hero.resize();
-    servicesField.resize();
+    servicesField?.resize();
     smear.resize();
     ScrollTrigger.refresh();
   }, 120);
@@ -389,17 +410,22 @@ revealSections();
 //   than the page.
 gsap.utils.toArray(".cat").forEach((c) => {
   if (reduceMotion) return;
-  const pass = { trigger: c, start: "top bottom", end: "bottom top", scrub: true };
-  gsap.fromTo(c.querySelector(".cat__bg"), { yPercent: -8 }, { yPercent: 8, ease: "none", scrollTrigger: pass });
-  gsap.fromTo(c.querySelector(".cat__tabs"), { yPercent: 40 }, { yPercent: -40, ease: "none", scrollTrigger: pass });
+  if (!lite) {
+    const pass = { trigger: c, start: "top bottom", end: "bottom top", scrub: true };
+    gsap.fromTo(c.querySelector(".cat__bg"), { yPercent: -8 }, { yPercent: 8, ease: "none", scrollTrigger: pass });
+    gsap.fromTo(c.querySelector(".cat__tabs"), { yPercent: 40 }, { yPercent: -40, ease: "none", scrollTrigger: pass });
+  }
   const enter = { trigger: c, start: "top 75%", toggleActions: "play none none none" };
   gsap.fromTo(c.querySelectorAll(".char"), { yPercent: 100 }, { yPercent: 0, duration: 1, ease: "power3.out", stagger: 0.07, scrollTrigger: enter });
   gsap.fromTo(c.querySelector(".cat__line-in"), { yPercent: 110 }, { yPercent: 0, duration: 1, ease: "power3.out", delay: 0.3, scrollTrigger: enter });
   const items = [...c.querySelectorAll(".tab")];
   const half = (items.length - 1) / 2;
   const at = (i) => (half ? (i - half) / half : 0);
-  const later = { trigger: c, start: "top 45%", toggleActions: "play none none none" };
-  gsap.fromTo(items, { xPercent: (i) => at(i) * 200, yPercent: (i) => -at(i) * 20, scale: 0.6, opacity: 0 },
+  const later = { trigger: c, start: lite ? "top 70%" : "top 45%", toggleActions: "play none none none" };
+  // Phones: the tabs (a grid there) simply come up together and stay put, so
+  // they're easy to tap. Larger screens: they fly in from spread-out positions.
+  if (lite) gsap.fromTo(items, { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: "power3.out", scrollTrigger: later, clearProps: "transform" });
+  else gsap.fromTo(items, { xPercent: (i) => at(i) * 200, yPercent: (i) => -at(i) * 20, scale: 0.6, opacity: 0 },
     { xPercent: 0, yPercent: 0, scale: 1, opacity: 1, duration: 0.9, ease: "power3.out", scrollTrigger: later });
   gsap.fromTo(c.querySelectorAll(".cat__info"), { yPercent: 110, opacity: 0 },
     { yPercent: 0, opacity: 1, duration: 0.9, ease: "power3.out", stagger: 0.06, scrollTrigger: later });
